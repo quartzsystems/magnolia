@@ -8,6 +8,11 @@ all-features = false
 
 [advisories]
 yanked = "deny"
+ignore = [
+    # Archived, not vulnerable. A build-time macro used by pixman, which
+    # Smithay's software renderer needs. Remove once pixman drops it.
+    { id = "RUSTSEC-2024-0436", reason = "paste, only through smithay -> pixman" },
+]
 
 [licenses]
 confidence-threshold = 0.9

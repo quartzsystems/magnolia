@@ -17,6 +17,9 @@ name = "magnoliactl"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
 clap.workspace = true
 identity.workspace = true
+ipc.workspace = true
 release.workspace = true
+serde_json.workspace = true

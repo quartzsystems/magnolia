@@ -17,6 +17,19 @@ name = "magnolia-compositor"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
 clap.workspace = true
+config.workspace = true
 identity.workspace = true
+ipc.workspace = true
+png.workspace = true
 release.workspace = true
+serde_json.workspace = true
+smithay.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+wayland-client.workspace = true
+wayland-protocols.workspace = true

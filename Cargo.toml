@@ -17,13 +17,26 @@ identity = { path = "src/core/identity" }
 ipc = { path = "src/core/ipc" }
 release = { path = "src/core/release" }
 
+anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
 insta = "1.49"
+png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+smithay = { git = "https://github.com/Smithay/smithay", rev = "907cdaa774f9d7d62a2767a4de98bd4c6780df12", default-features = false, features = [
+    "backend_winit",
+    "desktop",
+    "renderer_gl",
+    "renderer_pixman",
+    "wayland_frontend",
+] }
 strsim = "0.11"
 thiserror = "2"
 toml = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
 
 [workspace.lints.rust]
 # Exceptions are small modules with a SAFETY comment.
