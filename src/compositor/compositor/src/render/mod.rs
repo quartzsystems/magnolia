@@ -7,6 +7,7 @@
 pub mod background;
 mod canvas;
 pub mod cursor;
+pub mod decoration;
 pub mod elements;
 pub mod pipeline;
 pub mod screenshot;

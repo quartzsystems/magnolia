@@ -2,21 +2,28 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
+use layout::{Edges, Mode, Zone};
 use smithay::{
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy,
         find_popup_root_surface, get_popup_toplevel_coords,
     },
     input::{Seat, pointer::Focus},
-    reexports::wayland_server::protocol::{wl_seat::WlSeat, wl_surface::WlSurface},
-    utils::Serial,
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
+        wayland_server::{
+            Resource,
+            protocol::{wl_output::WlOutput, wl_seat::WlSeat, wl_surface::WlSurface},
+        },
+    },
+    utils::{Point, Serial},
     wayland::shell::xdg::{
         PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
     },
 };
 use tracing::debug;
 
-use crate::state::State;
+use crate::{shell::window::WindowId, state::State};
 
 impl XdgShellHandler for State {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
@@ -29,6 +36,83 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         self.remove_window(surface.wl_surface());
+    }
+
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        self.parent_changed(surface.wl_surface());
+    }
+
+    fn title_changed(&mut self, _surface: ToplevelSurface) {
+        self.queue_redraw();
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: WlSeat, serial: Serial) {
+        if let Some(id) = self.window_with_click(&surface, serial) {
+            self.start_move(id);
+        }
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: WlSeat,
+        serial: Serial,
+        edges: ResizeEdge,
+    ) {
+        if let Some(id) = self.window_with_click(&surface, serial) {
+            let has = |edge: &[ResizeEdge]| edge.contains(&edges);
+            use ResizeEdge::{
+                Bottom, BottomLeft, BottomRight, Left, Right, Top, TopLeft, TopRight,
+            };
+            let edges = Edges {
+                left: has(&[Left, TopLeft, BottomLeft]),
+                right: has(&[Right, TopRight, BottomRight]),
+                top: has(&[Top, TopLeft, TopRight]),
+                bottom: has(&[Bottom, BottomLeft, BottomRight]),
+            };
+            if !edges.is_empty() {
+                self.start_resize(id, edges);
+            }
+        }
+    }
+
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.client_wants(&surface, |state, id| state.snap_window(id, Zone::Maximize));
+        if let Some(window) = self.unmapped_window(surface.wl_surface()) {
+            window.maximize = true;
+        }
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.client_wants(&surface, |state, id| {
+            let mode = state.stack.get(id).map(|w| w.placement.mode());
+            if mode == Some(Mode::Snapped(Zone::Maximize)) {
+                state.restore_window(id);
+            }
+        });
+        if let Some(window) = self.unmapped_window(surface.wl_surface()) {
+            window.maximize = false;
+        }
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
+        self.client_wants(&surface, |state, id| state.set_fullscreen(id, true));
+        if let Some(window) = self.unmapped_window(surface.wl_surface()) {
+            window.fullscreen = true;
+        }
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.client_wants(&surface, |state, id| state.set_fullscreen(id, false));
+        if let Some(window) = self.unmapped_window(surface.wl_surface()) {
+            window.fullscreen = false;
+        }
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(id) = self.stack.find(surface.wl_surface()) {
+            self.minimize_window(id);
+        }
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
@@ -64,6 +148,37 @@ impl XdgShellHandler for State {
 }
 
 impl State {
+    /// Does what a client asks for its window. Clients are owed an answer
+    /// even if nothing changes.
+    fn client_wants(
+        &mut self,
+        surface: &ToplevelSurface,
+        change: impl FnOnce(&mut Self, WindowId),
+    ) {
+        let Some(id) = self.stack.find(surface.wl_surface()) else {
+            return;
+        };
+        let placement = |state: &Self| state.stack.get(id).map(|w| w.placement);
+        let before = placement(self);
+        change(self, id);
+        if placement(self) == before {
+            surface.send_configure();
+        }
+    }
+
+    /// The window of a client that wants to be dragged, if the pointer really
+    /// is held down on that client.
+    fn window_with_click(&self, surface: &ToplevelSurface, serial: Serial) -> Option<WindowId> {
+        if !self.pointer.has_grab(serial) {
+            return None;
+        }
+        let (clicked, _) = self.pointer.grab_start_data()?.focus?;
+        if !clicked.id().same_client_as(&surface.wl_surface().id()) {
+            return None;
+        }
+        self.stack.find(surface.wl_surface())
+    }
+
     /// Answers a popup's first commit, which asks for its size and position.
     pub fn popup_committed(&mut self, surface: &WlSurface) {
         let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface) else {
@@ -121,14 +236,14 @@ impl State {
         let Ok(root) = find_popup_root_surface(&kind) else {
             return;
         };
-        let window = self.window_for_surface(&root);
-        let window_area = window.and_then(|w| self.space.element_geometry(&w));
+        let window = self.stack.find(&root).and_then(|id| self.stack.get(id));
         let output_area = self.output().and_then(|o| self.space.output_geometry(&o));
-        let (Some(window_area), Some(mut area)) = (window_area, output_area) else {
+        let (Some(window), Some(mut area)) = (window, output_area) else {
             return;
         };
+        let content = window.shown.content();
         // Popups are positioned relative to their parent.
-        area.loc -= get_popup_toplevel_coords(&kind) + window_area.loc;
+        area.loc -= get_popup_toplevel_coords(&kind) + Point::from((content.x, content.y));
         popup.with_pending_state(|state| {
             state.geometry = state.positioner.get_unconstrained_geometry(area);
         });

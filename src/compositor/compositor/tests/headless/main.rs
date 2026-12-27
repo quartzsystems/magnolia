@@ -15,5 +15,7 @@
 mod client;
 mod config;
 mod control;
+mod dragging;
 mod harness;
+mod snapping;
 mod windows;

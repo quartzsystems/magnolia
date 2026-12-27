@@ -4,8 +4,8 @@
 
 use std::path::{self, PathBuf};
 
-use clap::{Parser, Subcommand};
-use ipc::{Action, Request};
+use clap::{Parser, Subcommand, ValueEnum};
+use ipc::{Action, Direction, Edge, Request, Zone};
 
 #[derive(Parser)]
 #[command(name = env!("CARGO_BIN_NAME"), version = release::LONG_VERSION, about = about())]
@@ -56,12 +56,56 @@ pub enum ActionCommand {
     },
     /// Ask the focused window to close.
     CloseWindow,
-    /// Raise and focus the next window.
+    /// Focus the window used least recently, also if it is minimized.
     NextWindow,
+    /// Focus a window by its id.
+    FocusWindow { id: u64 },
+    /// Put the focused window in a zone, such as `left-half` or `top-right`.
+    Snap { zone: Zone },
+    /// Snap to the left half, then third, then two-thirds.
+    SnapLeft,
+    /// Snap to the right half, then third, then two-thirds.
+    SnapRight,
+    /// Snap to the quarter on one side.
+    SnapQuarter { side: SideArg },
+    /// Fill the work area.
+    MaximizeWindow,
+    /// Leave fullscreen or a zone, otherwise minimize.
+    RestoreOrMinimizeWindow,
+    /// Hide the focused window.
+    MinimizeWindow,
+    /// Cover the whole output, or stop doing so.
+    ToggleFullscreen,
+    /// Move an edge of the focused window. Right and down are positive.
+    ResizeWindow {
+        edge: EdgeArg,
+        #[arg(allow_negative_numbers = true)]
+        by: i32,
+    },
+    /// Show a workspace.
+    Workspace { id: u32 },
+    /// Move the focused window to a workspace.
+    MoveToWorkspace { id: u32 },
     /// Read the config file again.
     ReloadConfig,
     /// Stop the compositor.
     Exit,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum SideArg {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum EdgeArg {
+    Left,
+    Right,
+    Top,
+    Bottom,
 }
 
 impl Command {
@@ -87,6 +131,31 @@ impl From<ActionCommand> for Action {
             ActionCommand::Spawn { command } => Self::Spawn(command),
             ActionCommand::CloseWindow => Self::CloseWindow,
             ActionCommand::NextWindow => Self::NextWindow,
+            ActionCommand::FocusWindow { id } => Self::FocusWindow(id),
+            ActionCommand::Snap { zone } => Self::Snap(zone),
+            ActionCommand::SnapLeft => Self::SnapLeft,
+            ActionCommand::SnapRight => Self::SnapRight,
+            ActionCommand::SnapQuarter { side } => Self::SnapQuarter(match side {
+                SideArg::Left => Direction::Left,
+                SideArg::Right => Direction::Right,
+                SideArg::Up => Direction::Up,
+                SideArg::Down => Direction::Down,
+            }),
+            ActionCommand::MaximizeWindow => Self::MaximizeWindow,
+            ActionCommand::RestoreOrMinimizeWindow => Self::RestoreOrMinimizeWindow,
+            ActionCommand::MinimizeWindow => Self::MinimizeWindow,
+            ActionCommand::ToggleFullscreen => Self::ToggleFullscreen,
+            ActionCommand::ResizeWindow { edge, by } => Self::ResizeWindow {
+                edge: match edge {
+                    EdgeArg::Left => Edge::Left,
+                    EdgeArg::Right => Edge::Right,
+                    EdgeArg::Top => Edge::Top,
+                    EdgeArg::Bottom => Edge::Bottom,
+                },
+                by,
+            },
+            ActionCommand::Workspace { id } => Self::Workspace(id),
+            ActionCommand::MoveToWorkspace { id } => Self::MoveToWorkspace(id),
             ActionCommand::ReloadConfig => Self::ReloadConfig,
             ActionCommand::Exit => Self::Exit,
         }

@@ -3,6 +3,7 @@
 // root directory of this project.
 
 use ::ipc::{Output, Rect, Request, Response, Window, Workspace};
+use layout::Mode;
 use smithay::utils::{Logical, Rectangle};
 
 use crate::{shell::window::WindowExt, state::State};
@@ -13,12 +14,7 @@ impl State {
             Request::Version => Response::Version(release::LONG_VERSION.to_owned()),
             Request::Outputs => Response::Outputs(self.describe_outputs()),
             Request::Windows => Response::Windows(self.describe_windows()),
-            // There is only one so far.
-            Request::Workspaces => Response::Workspaces(vec![Workspace {
-                id: 1,
-                active: true,
-                windows: self.space.elements().len(),
-            }]),
+            Request::Workspaces => Response::Workspaces(self.describe_workspaces()),
             Request::Action(action) => match self.run_action(&action) {
                 Ok(()) => Response::Done,
                 Err(message) => Response::Error(message),
@@ -35,6 +31,10 @@ impl State {
                 let errors = self.config.error().map(ToString::to_string);
                 Response::ConfigErrors(errors.into_iter().collect())
             }
+            Request::Input(input) => match self.pretend_input(input) {
+                Ok(()) => Response::Done,
+                Err(message) => Response::Error(message),
+            },
             Request::Quit => {
                 self.loop_signal.stop();
                 Response::Done
@@ -56,20 +56,34 @@ impl State {
             .collect()
     }
 
+    fn describe_workspaces(&self) -> Vec<Workspace> {
+        (1..=self.workspace_count())
+            .map(|id| Workspace {
+                id,
+                active: id == self.workspace,
+                windows: self.stack.iter().filter(|w| w.workspace == id).count(),
+            })
+            .collect()
+    }
+
     fn describe_windows(&self) -> Vec<Window> {
         let focused = self.focused_window();
-        self.space
-            .elements()
+        self.stack
+            .iter()
             .rev()
-            .filter_map(|window| {
-                let (title, app_id) = window.title_and_app_id();
-                Some(Window {
-                    id: window.window_id()?.0,
+            .map(|managed| {
+                let (title, app_id) = managed.window.title_and_app_id();
+                Window {
+                    id: managed.id.0,
                     title,
                     app_id,
-                    rect: rect(self.space.element_geometry(window)?),
-                    focused: focused.as_ref() == Some(window),
-                })
+                    rect: managed.shown.frame,
+                    focused: focused == Some(managed.id),
+                    workspace: managed.workspace,
+                    minimized: managed.minimized,
+                    fullscreen: managed.placement.mode() == Mode::Fullscreen,
+                    zone: managed.placement.zone(),
+                }
             })
             .collect()
     }

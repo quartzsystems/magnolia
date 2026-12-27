@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeMap, fmt, str::FromStr};
 
-use ipc::Action;
+use ipc::{Action, Direction};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 /// Key bindings. The file's entries are added to the defaults and win over
@@ -27,10 +27,28 @@ impl Default for Bindings {
             shift: true,
             ..mod_
         };
+        let quarter = Action::SnapQuarter;
         Self(BTreeMap::from([
             (chord(mod_, "Return"), Action::Spawn(vec!["foot".into()])),
             (chord(mod_, "q"), Action::CloseWindow),
             (chord(mod_, "Tab"), Action::NextWindow),
+            (chord(mod_, "Left"), Action::SnapLeft),
+            (chord(mod_, "Right"), Action::SnapRight),
+            (chord(mod_, "Up"), Action::MaximizeWindow),
+            (chord(mod_, "Down"), Action::RestoreOrMinimizeWindow),
+            (chord(mod_shift, "Left"), quarter(Direction::Left)),
+            (chord(mod_shift, "Right"), quarter(Direction::Right)),
+            (chord(mod_shift, "Up"), quarter(Direction::Up)),
+            (chord(mod_shift, "Down"), quarter(Direction::Down)),
+            (chord(mod_, "f"), Action::ToggleFullscreen),
+            (chord(mod_, "1"), Action::Workspace(1)),
+            (chord(mod_, "2"), Action::Workspace(2)),
+            (chord(mod_, "3"), Action::Workspace(3)),
+            (chord(mod_, "4"), Action::Workspace(4)),
+            (chord(mod_shift, "1"), Action::MoveToWorkspace(1)),
+            (chord(mod_shift, "2"), Action::MoveToWorkspace(2)),
+            (chord(mod_shift, "3"), Action::MoveToWorkspace(3)),
+            (chord(mod_shift, "4"), Action::MoveToWorkspace(4)),
             (chord(mod_shift, "r"), Action::ReloadConfig),
             (chord(mod_shift, "e"), Action::Exit),
         ]))

@@ -11,6 +11,7 @@ pub mod winit;
 
 use std::{path::Path, time::Duration};
 
+use layout::Insets;
 use smithay::{
     backend::{allocator::dmabuf::Dmabuf, renderer::Color32F, winit::WinitEventLoop},
     output::Output,
@@ -22,9 +23,10 @@ use crate::{
     cli::{BackendKind, OutputSize},
     input::bindings::ModKey,
     render::{
-        CLEAR_COLOR, NESTED_CLEAR_COLOR, cursor::Cursor, pipeline::Frame,
-        screenshot::ScreenshotError,
+        CLEAR_COLOR, NESTED_CLEAR_COLOR, cursor::Cursor, decoration::Look, pipeline::Frame,
+        screenshot::ScreenshotError, text::TextPainter,
     },
+    shell::window::WindowExt,
     state::State,
 };
 
@@ -118,11 +120,17 @@ impl State {
         };
         self.forget_dead_cursors();
         self.update_hint(&output);
+        self.update_decorations(&output);
+        let preview = self.preview.and_then(|rect| {
+            let drag = self.drag.as_ref()?;
+            Some((drag.window, rect, &self.preview_picture))
+        });
         let frame = Frame {
-            space: &self.space,
+            windows: self.stack.visible(self.workspace).collect(),
+            preview,
             output: &output,
             cursor: Cursor {
-                status: &self.cursor,
+                status: self.frame_cursor.as_ref().unwrap_or(&self.cursor),
                 drag_icon: self.drag_icon.as_ref(),
                 position: self.pointer.current_location(),
             },
@@ -140,15 +148,45 @@ impl State {
         self.refresh_pointer_focus();
     }
 
+    /// Draws title bars that have changed.
+    fn update_decorations(&mut self, output: &Output) {
+        let focused = self.focused_window();
+        let accent = self.config.current().windows.accent_color;
+        self.preview_picture.set_color(accent);
+        let scale = output.current_scale().fractional_scale();
+        let text = &mut self.text;
+        for managed in self.stack.iter_mut() {
+            if !managed.is_on(self.workspace) || managed.shown.insets == Insets::default() {
+                continue;
+            }
+            let hovered = self.hovered.filter(|(id, _)| *id == managed.id);
+            let look = Look {
+                active: focused == Some(managed.id),
+                hovered: hovered.map(|(_, button)| button),
+                accent,
+                scale,
+            };
+            let (title, _) = managed.window.title_and_app_id();
+            let text = text.get_or_insert_with(TextPainter::new);
+            managed.decoration.update(text, managed.shown, &title, look);
+        }
+    }
+
     /// Saves the current scene as a PNG file. Returns its size.
     pub fn screenshot(&mut self, path: &Path) -> Result<(u32, u32), ScreenshotError> {
         let output = self.output().ok_or(ScreenshotError::NoOutput)?;
         self.update_hint(&output);
+        self.update_decorations(&output);
+        let preview = self.preview.and_then(|rect| {
+            let drag = self.drag.as_ref()?;
+            Some((drag.window, rect, &self.preview_picture))
+        });
         let frame = Frame {
-            space: &self.space,
+            windows: self.stack.visible(self.workspace).collect(),
+            preview,
             output: &output,
             cursor: Cursor {
-                status: &self.cursor,
+                status: self.frame_cursor.as_ref().unwrap_or(&self.cursor),
                 drag_icon: self.drag_icon.as_ref(),
                 position: self.pointer.current_location(),
             },

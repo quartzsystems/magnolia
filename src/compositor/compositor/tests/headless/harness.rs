@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ipc::{Client, Request, Response, Window};
+use ipc::{Action, Client, Input, Rect, Request, Response, Window};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -76,6 +76,82 @@ impl Compositor {
         wait_for(&format!("{count} windows"), || {
             Some(self.windows()).filter(|w| w.len() == count)
         })
+    }
+
+    pub fn action(&self, action: Action) {
+        assert_eq!(self.request(&Request::Action(action)), Response::Done);
+    }
+
+    pub fn window(&self, title: &str) -> Window {
+        let mut windows = self.windows().into_iter();
+        windows.find(|w| w.title == title).unwrap()
+    }
+
+    /// Does something to a window by its title.
+    pub fn act_on(&self, title: &str, action: Action) {
+        self.action(Action::FocusWindow(self.window(title).id));
+        self.action(action);
+    }
+
+    /// Waits until a window is exactly here.
+    pub fn wait_for_rect(&self, title: &str, rect: Rect) {
+        let start = Instant::now();
+        while self.window(title).rect != rect {
+            let now = self.window(title);
+            assert!(start.elapsed() < TIMEOUT, "expected {rect:?}, got {now:?}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn input(&self, input: Input) {
+        assert_eq!(self.request(&Request::Input(input)), Response::Done);
+    }
+
+    pub fn point_at(&self, x: i32, y: i32) {
+        self.input(Input::PointerMove { x, y });
+    }
+
+    pub fn press(&self, pressed: bool) {
+        const BTN_LEFT: u32 = 0x110;
+        self.input(Input::PointerButton {
+            button: BTN_LEFT,
+            pressed,
+        });
+    }
+
+    pub fn click(&self, x: i32, y: i32) {
+        self.point_at(x, y);
+        self.press(true);
+        self.press(false);
+    }
+
+    /// Drags in a few steps, and keeps the button down.
+    pub fn drag(&self, from: (i32, i32), to: (i32, i32)) {
+        self.point_at(from.0, from.1);
+        self.press(true);
+        for step in 1..=8 {
+            let between = |a: i32, b: i32| a + (b - a) * step / 8;
+            self.point_at(between(from.0, to.0), between(from.1, to.1));
+        }
+    }
+
+    pub fn drag_and_drop(&self, from: (i32, i32), to: (i32, i32)) {
+        self.drag(from, to);
+        self.press(false);
+    }
+
+    pub fn key(&self, key: u32, pressed: bool) {
+        self.input(Input::Key { key, pressed });
+    }
+
+    /// Presses keys in order and releases them in reverse.
+    pub fn press_keys(&self, keys: &[u32]) {
+        for key in keys {
+            self.key(*key, true);
+        }
+        for key in keys.iter().rev() {
+            self.key(*key, false);
+        }
     }
 
     pub fn screenshot(&self) -> Picture {

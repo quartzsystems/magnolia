@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 use super::range;
 
-/// Window appearance. Sizes are in logical pixels.
+/// Window appearance and behavior. Sizes are in logical pixels.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Windows {
@@ -20,6 +20,9 @@ pub struct Windows {
     #[serde(deserialize_with = "range::int::<_, 16, 128>")]
     pub title_bar_height: i32,
     pub accent_color: Color,
+    /// How many workspaces there are.
+    #[serde(deserialize_with = "range::int::<_, 1, 32>")]
+    pub workspaces: i32,
     pub effects: Effects,
 }
 
@@ -34,6 +37,7 @@ impl Default for Windows {
                 g: 0x7e,
                 b: 0xa9,
             },
+            workspaces: 4,
             effects: Effects::Auto,
         }
     }

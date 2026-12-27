@@ -10,3 +10,5 @@ All notable changes to Magnolia are recorded here. Add entries under
 - Compositor with a virtual output, a control socket, and `magnoliactl`.
 - The compositor runs in a window on another desktop, with keyboard, pointer,
   menus, and drag and drop.
+- Title bars, moving and resizing by mouse, snapping to halves, thirds and
+  quarters, shared edges, maximize, minimize, fullscreen, and four workspaces.

@@ -5,7 +5,7 @@
 use smithay::backend::renderer::{
     ImportAll, ImportMem,
     element::{
-        memory::MemoryRenderBufferRenderElement, render_elements,
+        memory::MemoryRenderBufferRenderElement, render_elements, solid::SolidColorRenderElement,
         surface::WaylandSurfaceRenderElement,
     },
 };
@@ -14,5 +14,6 @@ render_elements! {
     /// Anything the compositor draws.
     pub DesktopElement<R> where R: ImportAll + ImportMem;
     Surface = WaylandSurfaceRenderElement<R>,
+    Solid = SolidColorRenderElement,
     Picture = MemoryRenderBufferRenderElement<R>,
 }

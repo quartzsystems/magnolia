@@ -11,6 +11,7 @@
 
 use std::ops::Range;
 
+use layout::Rect;
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -20,17 +21,20 @@ use smithay::{
             element::{AsRenderElements, RenderElement},
         },
     },
-    desktop::{Space, Window},
     output::Output,
     utils::{Buffer, Physical, Scale, Size, Transform},
 };
 
-use super::{background::Hint, cursor::Cursor, elements::DesktopElement};
-use crate::shell::window::{WindowExt, WindowId};
+use super::{background::Hint, cursor::Cursor, decoration::Preview, elements::DesktopElement};
+use crate::shell::{hit::surface_origin, stack::Managed, window::WindowId};
 
 /// What there is to draw on an output.
 pub struct Frame<'a> {
-    pub space: &'a Space<Window>,
+    /// Front to back.
+    pub windows: Vec<&'a Managed>,
+    /// The window being dragged, where it would snap to and what that looks
+    /// like.
+    pub preview: Option<(WindowId, Rect, &'a Preview)>,
     pub output: &'a Output,
     pub cursor: Cursor<'a>,
     pub clear_color: Color32F,
@@ -108,7 +112,7 @@ where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Send + Clone + 'static,
 {
-    add_windows(scene, renderer, frame.space, frame.output);
+    add_windows(scene, renderer, frame);
     scene.push(
         frame
             .hint
@@ -116,37 +120,33 @@ where
     );
 }
 
-fn add_windows<R>(
-    scene: &mut Scene<DesktopElement<R>>,
-    renderer: &mut R,
-    space: &Space<Window>,
-    output: &Output,
-) where
+fn add_windows<R>(scene: &mut Scene<DesktopElement<R>>, renderer: &mut R, frame: &Frame<'_>)
+where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Send + Clone + 'static,
 {
-    let Some(area) = space.output_geometry(output) else {
-        return;
-    };
-    let scale = Scale::from(output.current_scale().fractional_scale());
-    // A space lists its windows back to front.
-    for window in space.elements().rev() {
-        let Some(id) = window.window_id() else {
-            continue;
-        };
-        let Some(location) = space.element_location(window) else {
-            continue;
-        };
-        // A window's geometry leaves out client-side shadows, so the surface
-        // itself starts further up and left.
-        let origin = location - window.geometry().loc - area.loc;
-        let elements: Vec<DesktopElement<R>> = window.render_elements(
+    let scale = Scale::from(frame.output.current_scale().fractional_scale());
+    let output = frame.output.current_location();
+    for managed in &frame.windows {
+        let location = surface_origin(managed) - output;
+        let mut elements: Vec<DesktopElement<R>> = managed.window.render_elements(
             renderer,
-            origin.to_physical_precise_round(scale),
+            location.to_physical_precise_round(scale),
             scale,
             1.0,
         );
-        scene.push_window(id, elements);
+        elements.extend(
+            managed
+                .decoration
+                .elements(renderer, managed, output, scale),
+        );
+        scene.push_window(managed.id, elements);
+        if let Some((window, rect, preview)) = frame.preview
+            && window == managed.id
+        {
+            let rect = rect.moved(-output.x, -output.y);
+            scene.push(preview.elements(rect, scale).map(DesktopElement::from));
+        }
     }
 }
 

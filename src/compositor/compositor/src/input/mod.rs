@@ -5,8 +5,10 @@
 //! Keyboard and pointer.
 
 pub mod bindings;
+pub mod drag;
 pub mod keyboard;
-mod pointer;
+pub mod pointer;
+mod pretend;
 
 use smithay::backend::input::{InputBackend, InputEvent};
 

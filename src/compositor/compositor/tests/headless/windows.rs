@@ -14,12 +14,14 @@ const RED: Options = Options {
     width: 200,
     height: 100,
     title: "red",
+    ..Options::DEFAULT
 };
 const BLUE: Options = Options {
     color: [0, 0, 255],
     width: 300,
     height: 150,
     title: "blue",
+    ..Options::DEFAULT
 };
 
 #[test]

@@ -16,6 +16,7 @@ use std::{
 
 use anyhow::Context;
 use config::{Config, ConfigError, Store};
+use layout::Rect;
 use smithay::{
     desktop::{PopupGrab, PopupManager, Space, Window, utils::send_frames_surface_tree},
     input::{
@@ -45,9 +46,17 @@ use crate::{
     backend::Backend,
     input::{
         bindings::{Bindings, ModKey},
+        drag::Drag,
         keyboard::{self, xkb_config},
+        pointer::TitleClick,
     },
-    render::{background::Hint, text::TextPainter},
+    render::{background::Hint, decoration::Preview, text::TextPainter},
+    shell::{
+        Transaction,
+        decoration::Button,
+        stack::Stack,
+        window::{Unmapped, WindowId},
+    },
 };
 
 pub struct State {
@@ -75,10 +84,29 @@ pub struct State {
     /// Shown at the pointer during drag and drop.
     pub drag_icon: Option<WlSurface>,
 
-    /// Windows on screen.
+    /// Shown instead of the client's while the pointer is on a window's frame
+    /// or drags one.
+    pub frame_cursor: Option<CursorImageStatus>,
+    /// The title bar button under the pointer.
+    pub hovered: Option<(WindowId, Button)>,
+    /// The title bar button that is held down.
+    pub pressed: Option<(WindowId, Button)>,
+    pub last_title_click: Option<TitleClick>,
+    /// A window that is being moved or resized.
+    pub drag: Option<Drag>,
+    /// Where the dragged window would snap to.
+    pub preview: Option<Rect>,
+    pub preview_picture: Preview,
+
+    pub stack: Stack,
+    /// The workspace on screen, counted from 1.
+    pub workspace: u32,
+    /// Changes that wait for clients.
+    pub transactions: Vec<Transaction>,
+    pub transaction_count: u64,
+    /// Tells clients which output they are on. Follows `stack`.
     pub space: Space<Window>,
-    /// Windows that have nothing to show yet, or no longer.
-    pub unmapped: Vec<Window>,
+    pub unmapped: Vec<Unmapped>,
     pub popups: PopupManager,
     /// The open menu that has all input, if any.
     pub popup_grab: Option<PopupGrab<State>>,
@@ -164,6 +192,17 @@ impl State {
             intercepted_keys: Vec::new(),
             cursor: CursorImageStatus::default_named(),
             drag_icon: None,
+            frame_cursor: None,
+            hovered: None,
+            pressed: None,
+            last_title_click: None,
+            drag: None,
+            preview: None,
+            preview_picture: Preview::new(),
+            stack: Stack::default(),
+            workspace: 1,
+            transactions: Vec::new(),
+            transaction_count: 0,
             space: Space::default(),
             unmapped: Vec::new(),
             popups: PopupManager::default(),
@@ -186,10 +225,12 @@ impl State {
 
     pub fn send_frame_callbacks(&self, output: &Output) {
         let now: Duration = self.clock.now().into();
-        for window in self.space.elements() {
-            window.send_frame(output, now, Some(Duration::ZERO), |_, _| {
-                Some(output.clone())
-            });
+        for managed in self.stack.visible(self.workspace) {
+            managed
+                .window
+                .send_frame(output, now, Some(Duration::ZERO), |_, _| {
+                    Some(output.clone())
+                });
         }
         let cursor = match &self.cursor {
             CursorImageStatus::Surface(surface) => Some(surface),

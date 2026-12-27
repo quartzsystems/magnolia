@@ -16,13 +16,24 @@ pub fn response(response: &Response) {
         }
         Response::Windows(windows) => {
             for w in windows {
-                let focused = if w.focused { " (focused)" } else { "" };
+                let mut notes = vec![format!("workspace {}", w.workspace)];
+                notes.extend(w.zone.map(|zone| zone.to_string()));
+                for (is_set, name) in [
+                    (w.fullscreen, "fullscreen"),
+                    (w.minimized, "minimized"),
+                    (w.focused, "focused"),
+                ] {
+                    if is_set {
+                        notes.push(name.to_owned());
+                    }
+                }
                 println!(
-                    "{}: {:?} [{}], {}{focused}",
+                    "{}: {:?} [{}], {}, {}",
                     w.id,
                     w.title,
                     w.app_id,
-                    rect(&w.rect)
+                    rect(&w.rect),
+                    notes.join(", ")
                 );
             }
         }

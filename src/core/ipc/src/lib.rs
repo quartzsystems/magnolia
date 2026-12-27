@@ -13,4 +13,5 @@ mod message;
 
 pub use action::Action;
 pub use client::{Client, ClientError};
-pub use message::{MAX_REQUEST_LEN, Output, Rect, Request, Response, Window, Workspace};
+pub use layout::{Direction, Edge, Rect, Zone};
+pub use message::{Input, MAX_REQUEST_LEN, Output, Request, Response, Window, Workspace};

@@ -23,6 +23,7 @@ config.workspace = true
 cosmic-text.workspace = true
 identity.workspace = true
 ipc.workspace = true
+layout.workspace = true
 png.workspace = true
 release.workspace = true
 serde_json.workspace = true

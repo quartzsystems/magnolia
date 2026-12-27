@@ -4,21 +4,22 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use layout::{Edges, Placement, Rect, Zone};
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
-    desktop::{Window, WindowSurfaceType},
+    desktop::Window,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point},
     wayland::{
         compositor::with_states,
         shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData},
     },
 };
 
-use crate::state::State;
-
-/// How far a new window moves away from one that is already in its place.
-const CASCADE_STEP: i32 = 32;
+use super::{
+    decoration,
+    stack::{Managed, Shown},
+};
+use crate::{render::decoration::Decoration, state::State};
 
 /// Identifies a window for as long as the compositor runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -66,103 +67,196 @@ fn has_buffer(surface: &WlSurface) -> bool {
     with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false)
 }
 
+/// A window that has nothing to show yet, or no longer.
+pub struct Unmapped {
+    pub window: Window,
+    /// What the client asked for before it was shown.
+    pub maximize: bool,
+    pub fullscreen: bool,
+}
+
+impl From<Window> for Unmapped {
+    fn from(window: Window) -> Self {
+        Self {
+            window,
+            maximize: false,
+            fullscreen: false,
+        }
+    }
+}
+
 impl State {
     /// Starts tracking a window. It is shown once it has something to show.
     pub fn add_window(&mut self, toplevel: ToplevelSurface) {
         let window = Window::new_wayland_window(toplevel);
         window.user_data().insert_if_missing(WindowId::next);
-        self.unmapped.push(window);
+        self.unmapped.push(window.into());
     }
 
     pub fn remove_window(&mut self, surface: &WlSurface) {
-        self.unmapped.retain(|w| !w.is_surface(surface));
-        let mapped = self.space.elements().find(|w| w.is_surface(surface));
-        if let Some(window) = mapped.cloned() {
-            self.hide_window(&window);
+        self.unmapped.retain(|w| !w.window.is_surface(surface));
+        if let Some(id) = self.stack.find(surface) {
+            self.hide_window(id);
         }
     }
 
     /// Finds a window by its main surface, shown or not.
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
-        self.space
-            .elements()
-            .chain(&self.unmapped)
+        let shown = self.stack.iter().map(|w| &w.window);
+        shown
+            .chain(self.unmapped.iter().map(|w| &w.window))
             .find(|w| w.is_surface(surface))
             .cloned()
     }
 
+    /// A window that is not shown yet, by its main surface.
+    pub fn unmapped_window(&mut self, surface: &WlSurface) -> Option<&mut Unmapped> {
+        self.unmapped
+            .iter_mut()
+            .find(|w| w.window.is_surface(surface))
+    }
+
     /// Shows, hides or configures a window after its main surface changed.
     pub fn window_committed(&mut self, surface: &WlSurface) {
-        let waiting = self.unmapped.iter().position(|w| w.is_surface(surface));
+        let waiting = self
+            .unmapped
+            .iter()
+            .position(|w| w.window.is_surface(surface));
         if let Some(index) = waiting {
-            let configured = self
-                .unmapped
-                .get(index)
-                .and_then(Window::toplevel)
-                .is_none_or(|toplevel| {
-                    let configured = toplevel.is_initial_configure_sent();
-                    if !configured {
-                        toplevel.send_configure();
-                    }
-                    configured
-                });
+            let toplevel = self.unmapped.get(index).and_then(|w| w.window.toplevel());
+            let configured = toplevel.is_none_or(|toplevel| {
+                let configured = toplevel.is_initial_configure_sent();
+                if !configured {
+                    let area = self.work_area();
+                    toplevel.with_pending_state(|state| {
+                        state.bounds = area.map(|a| (a.width, a.height).into());
+                    });
+                    toplevel.send_configure();
+                }
+                configured
+            });
             if configured && has_buffer(surface) {
                 let window = self.unmapped.remove(index);
                 self.show_window(window);
             }
-        } else if !has_buffer(surface) {
-            let mapped = self.space.elements().find(|w| w.is_surface(surface));
-            if let Some(window) = mapped.cloned() {
-                self.hide_window(&window);
-                self.unmapped.push(window);
+        } else if let Some(id) = self.stack.find(surface) {
+            if has_buffer(surface) {
+                self.window_updated(id);
+            } else if let Some(window) = self.hide_window(id) {
+                self.unmapped.push(window.into());
             }
         }
     }
 
-    fn show_window(&mut self, window: Window) {
-        let location = self.place(&window);
-        self.space.map_element(window.clone(), location, true);
-        self.focus_window(Some(&window));
-    }
-
-    fn hide_window(&mut self, window: &Window) {
-        self.space.unmap_elem(window);
-        self.focus_front_window();
-    }
-
-    /// Centers a new window, then moves it until it does not exactly cover
-    /// the corner of another.
-    fn place(&self, window: &Window) -> Point<i32, Logical> {
-        let Some(area) = self.output().and_then(|o| self.space.output_geometry(&o)) else {
-            return Point::default();
+    fn show_window(&mut self, unmapped: Unmapped) {
+        let window = unmapped.window;
+        let Some(id) = window.window_id() else {
+            return;
         };
-        let size = window.geometry().size;
-        // A window larger than the output still gets a reachable top left.
-        let mut location = Point::from((
-            area.loc.x + ((area.size.w - size.w) / 2).max(0),
-            area.loc.y + ((area.size.h - size.h) / 2).max(0),
-        ));
-        for _ in 0..self.space.elements().len() {
-            let taken = self
-                .space
-                .elements()
-                .any(|w| self.space.element_location(w) == Some(location));
-            if !taken {
-                break;
-            }
-            location += Point::from((CASCADE_STEP, CASCADE_STEP));
+        let parent = self.parent_of(&window);
+        let workspace = parent
+            .and_then(|parent| self.stack.get(parent))
+            .map_or(self.workspace, |parent| parent.workspace);
+        self.stack.push(Managed {
+            id,
+            window,
+            parent,
+            workspace,
+            minimized: false,
+            placement: Placement::new(Rect::default()),
+            shown: Shown::default(),
+            decorated: false,
+            resized_by: Edges::default(),
+            hung: false,
+            last_focus: 0,
+            decoration: Decoration::default(),
+        });
+        // This finds out about the size and the title bar.
+        self.window_updated(id);
+        let place = self.place(id);
+        self.move_window(id, place);
+        if workspace == self.workspace {
+            self.focus_window(Some(id));
         }
-        location
+        if unmapped.maximize {
+            self.snap_window(id, Zone::Maximize);
+        }
+        if unmapped.fullscreen {
+            self.set_fullscreen(id, true);
+        }
     }
 
-    /// The surface at a position, and where that surface starts.
-    pub fn surface_under(
-        &self,
-        position: Point<f64, Logical>,
-    ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let (window, origin) = self.space.element_under(position)?;
-        let (surface, offset) =
-            window.surface_under(position - origin.to_f64(), WindowSurfaceType::ALL)?;
-        Some((surface, (origin + offset).to_f64()))
+    /// Stops showing a window and focuses another if it had the focus.
+    fn hide_window(&mut self, id: WindowId) -> Option<Window> {
+        let had_focus = self
+            .stack
+            .iter()
+            .max_by_key(|w| w.last_focus)
+            .is_some_and(|w| w.id == id)
+            || self.focused_window().is_none_or(|focused| focused == id);
+        self.forget_changes(id);
+        if self.drag.as_ref().is_some_and(|drag| drag.window == id) {
+            self.cancel_drag();
+        }
+        let removed = self.stack.remove(id)?;
+        self.space.unmap_elem(&removed.window);
+        self.windows_changed();
+        if had_focus {
+            let parent = removed.parent.and_then(|parent| self.stack.get(parent));
+            match parent.filter(|w| w.is_on(self.workspace)).map(|w| w.id) {
+                Some(parent) => self.focus_window(Some(parent)),
+                None => self.focus_recent_window(),
+            }
+        }
+        Some(removed.window)
+    }
+
+    fn parent_of(&self, window: &Window) -> Option<WindowId> {
+        self.stack.find(&window.toplevel()?.parent()?)
+    }
+
+    /// Follows a client that turns a window into a dialog of another.
+    pub fn parent_changed(&mut self, surface: &WlSurface) {
+        let Some(id) = self.stack.find(surface) else {
+            return;
+        };
+        let parent = self
+            .stack
+            .get(id)
+            .and_then(|managed| self.parent_of(&managed.window))
+            .filter(|parent| *parent != id);
+        if let Some(managed) = self.stack.get_mut(id) {
+            managed.parent = parent;
+        }
+        if parent.is_some() {
+            self.stack.raise(id);
+            self.windows_changed();
+        }
+    }
+
+    /// Where a new window goes: in the middle of its parent or of the work
+    /// area, but not exactly on top of another.
+    fn place(&self, id: WindowId) -> Rect {
+        let (Some(window), Some(area)) = (self.stack.get(id), self.work_area()) else {
+            return Rect::default();
+        };
+        let size = window.shown.frame.size();
+        let part = decoration::reachable_part(&self.config.current().windows);
+        if let Some(parent) = window.parent.and_then(|parent| self.stack.get(parent)) {
+            let parent = parent.placement.rect(area);
+            let place = Rect {
+                x: parent.x + (parent.width - size.width) / 2,
+                y: parent.y + (parent.height - size.height) / 2,
+                ..window.shown.frame
+            };
+            return layout::keep_reachable(place, area, part);
+        }
+        let taken: Vec<Rect> = self
+            .stack
+            .iter()
+            .filter(|w| w.workspace == window.workspace && w.id != id)
+            .map(|w| w.placement.rect(area))
+            .collect();
+        layout::place_new(area, size, &taken)
     }
 }

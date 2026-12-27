@@ -50,11 +50,16 @@ impl State {
             refresh: REFRESH,
         };
         let old_mode = output.current_mode();
+        let old_scale = output.current_scale().fractional_scale();
         let scale = Scale::Fractional(scale.clamp(1.0, 8.0));
         output.change_current_state(Some(mode), None, Some(scale), None);
         output.set_preferred(mode);
         if let Some(old_mode) = old_mode.filter(|old| *old != mode) {
             output.delete_mode(old_mode);
+        }
+        if old_mode != Some(mode) || old_scale != scale.fractional_scale() {
+            self.cancel_drag();
+            self.arrange_all();
         }
         self.queue_redraw();
     }

@@ -10,6 +10,7 @@ use smithay::{
 };
 use tracing::warn;
 
+use super::bindings::ModKey;
 use crate::state::State;
 
 pub fn xkb_config(keyboard: &Keyboard) -> XkbConfig<'_> {
@@ -52,7 +53,7 @@ impl State {
 
     /// Runs the action bound to a key, or passes the key to the focused
     /// client.
-    fn key(&mut self, code: Keycode, key_state: KeyState, time: InputTime) {
+    pub fn key(&mut self, code: Keycode, key_state: KeyState, time: InputTime) {
         let keyboard = self.keyboard.clone();
         let serial = SERIAL_COUNTER.next_serial();
         let action = keyboard.input(
@@ -90,6 +91,15 @@ impl State {
             && let Err(e) = self.run_action(&action)
         {
             warn!("{e}");
+        }
+    }
+
+    /// Whether the modifier that `Mod` stands for is held.
+    pub fn mod_is_held(&self) -> bool {
+        let modifiers = self.keyboard.modifier_state();
+        match self.backend.mod_key() {
+            ModKey::Super => modifiers.logo,
+            ModKey::Alt => modifiers.alt,
         }
     }
 

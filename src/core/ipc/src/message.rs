@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use layout::{Rect, Zone};
 use serde::{Deserialize, Serialize};
 
 use crate::Action;
@@ -25,7 +26,29 @@ pub enum Request {
     },
     /// What is wrong with the config file, if anything.
     ConfigErrors,
+    /// Act as if this came from an input device. For tests, so it is refused
+    /// where there are real devices.
+    Input(Input),
     Quit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Input {
+    PointerMove {
+        x: i32,
+        y: i32,
+    },
+    /// A button by its number in Linux's `input-event-codes.h`.
+    PointerButton {
+        button: u32,
+        pressed: bool,
+    },
+    /// A key by its number in Linux's `input-event-codes.h`.
+    Key {
+        key: u32,
+        pressed: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,7 +56,7 @@ pub enum Request {
 pub enum Response {
     Version(String),
     Outputs(Vec<Output>),
-    /// Front to back.
+    /// Of all workspaces, front to back.
     Windows(Vec<Window>),
     Workspaces(Vec<Workspace>),
     Screenshot {
@@ -46,15 +69,6 @@ pub enum Response {
     Done,
     /// The request was refused or failed.
     Error(String),
-}
-
-/// A rectangle in the compositor's logical coordinates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Rect {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,8 +85,14 @@ pub struct Window {
     pub id: u64,
     pub title: String,
     pub app_id: String,
+    /// The window with its frame, in the compositor's logical coordinates.
     pub rect: Rect,
     pub focused: bool,
+    pub workspace: u32,
+    pub minimized: bool,
+    pub fullscreen: bool,
+    /// The zone it is snapped to.
+    pub zone: Option<Zone>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

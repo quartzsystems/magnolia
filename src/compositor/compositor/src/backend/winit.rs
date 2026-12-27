@@ -43,6 +43,9 @@ pub struct Winit {
     redraw_requested: bool,
     /// There has been a frame, so the buffers have an age.
     drawn: bool,
+    /// How many frames old the buffer is that comes next. Only known until a
+    /// frame is submitted, and EGL can only tell right after that.
+    buffer_age: Option<usize>,
     /// The cursor the host shows. `None` means hidden.
     host_cursor: Option<CursorIcon>,
 }
@@ -66,6 +69,7 @@ pub fn init(size: Option<OutputSize>) -> anyhow::Result<Init> {
         graphics,
         redraw_requested: false,
         drawn: false,
+        buffer_age: None,
         host_cursor: Some(CursorIcon::Default),
     };
     Ok(Init {
@@ -151,7 +155,9 @@ impl Winit {
         let requested = std::mem::take(&mut self.redraw_requested);
         let contents_kept = requested && self.drawn;
         let age = if contents_kept {
-            self.graphics.buffer_age().unwrap_or(0)
+            *self
+                .buffer_age
+                .get_or_insert_with(|| self.graphics.buffer_age().unwrap_or(0))
         } else {
             0
         };
@@ -172,6 +178,7 @@ impl Winit {
         if let Some(damage) = damage {
             self.graphics.submit(Some(&damage))?;
             self.drawn = true;
+            self.buffer_age = None;
         }
         Ok(())
     }
@@ -181,6 +188,8 @@ impl Winit {
         frame: &Frame<'_>,
         path: &Path,
     ) -> Result<(u32, u32), ScreenshotError> {
+        // Drawing elsewhere loses track of the window's buffers.
+        self.drawn = false;
         screenshot::save::<_, GlesTexture>(self.graphics.renderer(), frame, path)
     }
 

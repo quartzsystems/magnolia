@@ -12,22 +12,24 @@ use crate::state::State;
 /// Windows get our title bar unless their client insists on its own.
 impl XdgDecorationHandler for State {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
-        set_mode(&toplevel, Mode::ServerSide);
+        set_mode(&toplevel, Some(Mode::ServerSide));
     }
 
     fn request_mode(&mut self, toplevel: ToplevelSurface, mode: Mode) {
-        set_mode(&toplevel, mode);
+        set_mode(&toplevel, Some(mode));
     }
 
     fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        set_mode(&toplevel, Mode::ServerSide);
+        set_mode(&toplevel, Some(Mode::ServerSide));
     }
 
-    fn decoration_destroyed(&mut self, _toplevel: ToplevelSurface) {}
+    fn decoration_destroyed(&mut self, toplevel: ToplevelSurface) {
+        set_mode(&toplevel, None);
+    }
 }
 
-fn set_mode(toplevel: &ToplevelSurface, mode: Mode) {
-    toplevel.with_pending_state(|state| state.decoration_mode = Some(mode));
+fn set_mode(toplevel: &ToplevelSurface, mode: Option<Mode>) {
+    toplevel.with_pending_state(|state| state.decoration_mode = mode);
     // Before that, the mode is part of the first configure.
     if toplevel.is_initial_configure_sent() {
         toplevel.send_pending_configure();
