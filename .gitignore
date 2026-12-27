@@ -1,0 +1,8 @@
+/target/
+/target-*/
+/src/desktop/target/
+*.snap.new
+*.pending-snap
+*.swp
+.DS_Store
+.env

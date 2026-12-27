@@ -21,7 +21,7 @@ message="$(grep -v '^#' "$1" | sed '/^[[:space:]]*$/d' || true)"
 [ "${#message}" -le 72 ] || die "keep it to 72 characters"
 
 for who in "$(git var GIT_AUTHOR_IDENT)" "$(git var GIT_COMMITTER_IDENT)"; do
-  if printf '%s' "$who" | grep -qiE 'claude|anthropic'; then
+  if grep -qiE 'claude|anthropic' <<< "$who"; then
     die "commit as Cody, not as Claude"
   fi
 done

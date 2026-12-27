@@ -1,0 +1,41 @@
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+[workspace]
+resolver = "3"
+members = ["src/core/*", "src/compositor/*", "src/system/*"]
+# The UI crates need a different winit beta than Smithay; see docs/PLAN.md.
+exclude = ["src/desktop"]
+
+[workspace.package]
+edition = "2024"
+
+[workspace.dependencies]
+identity = { path = "src/core/identity" }
+release = { path = "src/core/release" }
+
+clap = { version = "4.6", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+
+[workspace.lints.rust]
+# Exceptions are small modules with a SAFETY comment.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Software rendering and the tests that drive it are unusably slow unoptimized.
+[profile.dev.package."*"]
+opt-level = 1
