@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Copyright (C), 2026 Quartz Systems. Some rights reserved. This work is
+# licensed under the terms of the MIT license which can be found in the
+# root directory of this project.
+
+# Rejects commits that are not a single short line, or not made as a person.
+# Enable once per clone: git config core.hooksPath ci/hooks
+
+set -euo pipefail
+
+die() {
+  echo "commit rejected: $1" >&2
+  exit 1
+}
+
+# Drop comment lines and blank lines; what is left must be one line.
+message="$(grep -v '^#' "$1" | sed '/^[[:space:]]*$/d' || true)"
+
+[ -n "$message" ] || die "empty message"
+[ "$(printf '%s\n' "$message" | wc -l)" -eq 1 ] || die "use one line, with no description or trailers"
+[ "${#message}" -le 72 ] || die "keep it to 72 characters"
+
+for who in "$(git var GIT_AUTHOR_IDENT)" "$(git var GIT_COMMITTER_IDENT)"; do
+  if printf '%s' "$who" | grep -qiE 'claude|anthropic'; then
+    die "commit as Cody, not as Claude"
+  fi
+done
