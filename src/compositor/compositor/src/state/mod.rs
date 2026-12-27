@@ -47,6 +47,7 @@ use crate::{
         bindings::{Bindings, ModKey},
         keyboard::{self, xkb_config},
     },
+    render::{background::Hint, text::TextPainter},
 };
 
 pub struct State {
@@ -59,6 +60,10 @@ pub struct State {
     pub backend: Backend,
     pub redraw_queued: bool,
     pub last_frame: Instant,
+
+    pub text: Option<TextPainter>,
+    /// Tells a new user what to do with an empty nested window.
+    pub hint: Option<Hint>,
 
     pub protocols: Protocols,
     pub keyboard: KeyboardHandle<State>,
@@ -150,6 +155,8 @@ impl State {
             config,
             backend,
             redraw_queued: false,
+            text: None,
+            hint: None,
             last_frame: Instant::now(),
             keyboard,
             pointer,

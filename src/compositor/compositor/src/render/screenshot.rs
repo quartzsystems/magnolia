@@ -18,10 +18,7 @@ use smithay::{
     utils::{Buffer, Physical, Rectangle, Size},
 };
 
-use super::{
-    CLEAR_COLOR,
-    pipeline::{Frame, capture, desktop_scene},
-};
+use super::pipeline::{Frame, capture, desktop_scene};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScreenshotError {
@@ -48,7 +45,7 @@ pub fn save<R, T>(
 ) -> Result<(u32, u32), ScreenshotError>
 where
     R: Renderer + ImportAll + ImportMem + Offscreen<T> + ExportMem,
-    R::TextureId: Clone + 'static,
+    R::TextureId: Send + Clone + 'static,
 {
     let size = frame
         .output
@@ -56,8 +53,8 @@ where
         .map(|mode| mode.size)
         .ok_or(ScreenshotError::NoOutput)?;
     let scale = frame.output.current_scale().fractional_scale().into();
-    let scene = desktop_scene(renderer, frame.space, frame.output);
-    let mut texture = capture(renderer, scene.elements(), size, scale, CLEAR_COLOR)
+    let scene = desktop_scene(renderer, frame);
+    let mut texture = capture(renderer, scene.elements(), size, scale, frame.clear_color)
         .map_err(|e| ScreenshotError::Render(e.to_string()))?;
     let pixels = read_pixels(renderer, &mut texture, size)
         .map_err(|e| ScreenshotError::Render(e.to_string()))?;

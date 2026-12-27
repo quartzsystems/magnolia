@@ -29,7 +29,6 @@ use super::{Backend, Init};
 use crate::{
     cli::OutputSize,
     render::{
-        CLEAR_COLOR,
         pipeline::{Frame, output_scene},
         screenshot::{self, ScreenshotError},
     },
@@ -165,7 +164,7 @@ impl Winit {
                     &mut framebuffer,
                     age,
                     scene.elements(),
-                    CLEAR_COLOR,
+                    frame.clear_color,
                 )?
                 .damage
                 .cloned()

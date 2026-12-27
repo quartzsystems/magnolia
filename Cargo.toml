@@ -19,6 +19,11 @@ release = { path = "src/core/release" }
 
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
+cosmic-text = { version = "0.19", default-features = false, features = [
+    "fontconfig",
+    "std",
+    "swash",
+] }
 insta = "1.49"
 png = "0.18"
 serde = { version = "1", features = ["derive"] }

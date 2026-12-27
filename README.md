@@ -28,6 +28,15 @@ there, and Super everywhere else.
 | Mod+Shift+R | Reload config |
 | Mod+Shift+E | Exit |
 
+On WSL, start it through X11, which gives the window a normal title bar:
+
+```
+env -u WAYLAND_DISPLAY just nested
+```
+
+If windows stop appearing at all, run `wsl --shutdown` in Windows and open the
+terminal again.
+
 `magnoliactl` controls the compositor from a terminal inside it, for example
 `cargo run -p ctl -- screenshot picture.png`. See `--help` for the rest.
 

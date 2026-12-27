@@ -25,7 +25,7 @@ use smithay::{
     utils::{Buffer, Physical, Scale, Size, Transform},
 };
 
-use super::{cursor::Cursor, elements::DesktopElement};
+use super::{background::Hint, cursor::Cursor, elements::DesktopElement};
 use crate::shell::window::{WindowExt, WindowId};
 
 /// What there is to draw on an output.
@@ -33,6 +33,8 @@ pub struct Frame<'a> {
     pub space: &'a Space<Window>,
     pub output: &'a Output,
     pub cursor: Cursor<'a>,
+    pub clear_color: Color32F,
+    pub hint: Option<&'a Hint>,
 }
 
 /// Elements from front to back, grouped by window.
@@ -81,28 +83,37 @@ impl<E> Scene<E> {
 pub fn output_scene<R>(renderer: &mut R, frame: &Frame<'_>) -> Scene<DesktopElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + 'static,
+    R::TextureId: Send + Clone + 'static,
 {
     let scale = Scale::from(frame.output.current_scale().fractional_scale());
     let mut scene = Scene::new();
     scene.push(frame.cursor.elements(renderer, scale));
-    add_windows(&mut scene, renderer, frame.space, frame.output);
+    add_desktop(&mut scene, renderer, frame);
     scene
 }
 
-/// The windows of a space as seen on one output.
-pub fn desktop_scene<R>(
-    renderer: &mut R,
-    space: &Space<Window>,
-    output: &Output,
-) -> Scene<DesktopElement<R>>
+/// Everything on an output, without the cursor.
+pub fn desktop_scene<R>(renderer: &mut R, frame: &Frame<'_>) -> Scene<DesktopElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + 'static,
+    R::TextureId: Send + Clone + 'static,
 {
     let mut scene = Scene::new();
-    add_windows(&mut scene, renderer, space, output);
+    add_desktop(&mut scene, renderer, frame);
     scene
+}
+
+fn add_desktop<R>(scene: &mut Scene<DesktopElement<R>>, renderer: &mut R, frame: &Frame<'_>)
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Send + Clone + 'static,
+{
+    add_windows(scene, renderer, frame.space, frame.output);
+    scene.push(
+        frame
+            .hint
+            .and_then(|hint| hint.element(renderer, frame.output)),
+    );
 }
 
 fn add_windows<R>(
@@ -112,7 +123,7 @@ fn add_windows<R>(
     output: &Output,
 ) where
     R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + 'static,
+    R::TextureId: Send + Clone + 'static,
 {
     let Some(area) = space.output_geometry(output) else {
         return;
@@ -149,7 +160,7 @@ pub fn capture<R, T, E>(
 ) -> Result<T, DamageError<R::Error>>
 where
     R: Renderer + Offscreen<T>,
-    R::TextureId: Clone + 'static,
+    R::TextureId: Send + Clone + 'static,
     E: RenderElement<R>,
 {
     let buffer_size: Size<i32, Buffer> = (size.w, size.h).into();

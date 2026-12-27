@@ -20,6 +20,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 clap.workspace = true
 config.workspace = true
+cosmic-text.workspace = true
 identity.workspace = true
 ipc.workspace = true
 png.workspace = true

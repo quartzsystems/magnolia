@@ -12,6 +12,9 @@ ignore = [
     # Archived, not vulnerable. A build-time macro used by pixman, which
     # Smithay's software renderer needs. Remove once pixman drops it.
     { id = "RUSTSEC-2024-0436", reason = "paste, only through smithay -> pixman" },
+    # Unmaintained, not vulnerable. Reads installed fonts only. Remove once
+    # cosmic-text's font database moves to skrifa.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser, only through cosmic-text -> fontdb" },
 ]
 
 [licenses]

@@ -18,7 +18,6 @@ use super::{Backend, Init};
 use crate::{
     cli::OutputSize,
     render::{
-        CLEAR_COLOR,
         pipeline::{Frame, output_scene},
         screenshot::{self, ScreenshotError},
     },
@@ -68,7 +67,7 @@ impl Headless {
             &mut framebuffer,
             usize::from(self.drawn),
             scene.elements(),
-            CLEAR_COLOR,
+            frame.clear_color,
         )?;
         self.drawn = true;
         Ok(())

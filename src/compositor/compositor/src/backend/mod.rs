@@ -12,7 +12,7 @@ pub mod winit;
 use std::{path::Path, time::Duration};
 
 use smithay::{
-    backend::{allocator::dmabuf::Dmabuf, winit::WinitEventLoop},
+    backend::{allocator::dmabuf::Dmabuf, renderer::Color32F, winit::WinitEventLoop},
     output::Output,
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
@@ -21,7 +21,10 @@ use tracing::{error, warn};
 use crate::{
     cli::{BackendKind, OutputSize},
     input::bindings::ModKey,
-    render::{cursor::Cursor, pipeline::Frame, screenshot::ScreenshotError},
+    render::{
+        CLEAR_COLOR, NESTED_CLEAR_COLOR, cursor::Cursor, pipeline::Frame,
+        screenshot::ScreenshotError,
+    },
     state::State,
 };
 
@@ -60,6 +63,13 @@ impl Backend {
         match self {
             Self::Headless(_) => ModKey::Super,
             Self::Winit(_) => ModKey::Alt,
+        }
+    }
+
+    fn clear_color(&self) -> Color32F {
+        match self {
+            Self::Headless(_) => CLEAR_COLOR,
+            Self::Winit(_) => NESTED_CLEAR_COLOR,
         }
     }
 
@@ -107,6 +117,7 @@ impl State {
             return;
         };
         self.forget_dead_cursors();
+        self.update_hint(&output);
         let frame = Frame {
             space: &self.space,
             output: &output,
@@ -115,6 +126,8 @@ impl State {
                 drag_icon: self.drag_icon.as_ref(),
                 position: self.pointer.current_location(),
             },
+            clear_color: self.backend.clear_color(),
+            hint: self.hint.as_ref(),
         };
         let drawn = match &mut self.backend {
             Backend::Headless(headless) => headless.draw(&frame),
@@ -130,6 +143,7 @@ impl State {
     /// Saves the current scene as a PNG file. Returns its size.
     pub fn screenshot(&mut self, path: &Path) -> Result<(u32, u32), ScreenshotError> {
         let output = self.output().ok_or(ScreenshotError::NoOutput)?;
+        self.update_hint(&output);
         let frame = Frame {
             space: &self.space,
             output: &output,
@@ -138,6 +152,8 @@ impl State {
                 drag_icon: self.drag_icon.as_ref(),
                 position: self.pointer.current_location(),
             },
+            clear_color: self.backend.clear_color(),
+            hint: self.hint.as_ref(),
         };
         match &mut self.backend {
             Backend::Headless(headless) => headless.screenshot(&frame, path),
