@@ -7,10 +7,12 @@
 //! Everything else in the compositor is the same for every backend.
 
 mod headless;
+pub mod winit;
 
 use std::{path::Path, time::Duration};
 
 use smithay::{
+    backend::{allocator::dmabuf::Dmabuf, winit::WinitEventLoop},
     output::Output,
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
@@ -18,23 +20,28 @@ use tracing::{error, warn};
 
 use crate::{
     cli::{BackendKind, OutputSize},
-    render::screenshot::ScreenshotError,
+    input::bindings::ModKey,
+    render::{cursor::Cursor, pipeline::Frame, screenshot::ScreenshotError},
     state::State,
 };
 
 pub enum Backend {
-    Headless(headless::Headless),
+    Headless(Box<headless::Headless>),
+    Winit(Box<winit::Winit>),
 }
 
 /// A backend and the output it shows.
 pub struct Init {
     pub backend: Backend,
     pub output: Output,
+    /// Only for a backend with a window.
+    pub events: Option<WinitEventLoop>,
 }
 
 pub fn init(kind: BackendKind, size: Option<OutputSize>) -> anyhow::Result<Init> {
     match kind {
         BackendKind::Headless => headless::init(size),
+        BackendKind::Winit => winit::init(size),
     }
 }
 
@@ -43,6 +50,24 @@ impl Backend {
     fn frame_interval(&self) -> Duration {
         match self {
             Self::Headless(_) => Duration::from_micros(16_667),
+            // The host sets the pace. This only stops us from spinning where
+            // it does not, such as on X11.
+            Self::Winit(_) => Duration::from_millis(5),
+        }
+    }
+
+    pub fn mod_key(&self) -> ModKey {
+        match self {
+            Self::Headless(_) => ModKey::Super,
+            Self::Winit(_) => ModKey::Alt,
+        }
+    }
+
+    /// Whether a client's GPU buffer can be shown.
+    pub fn can_import(&mut self, dmabuf: &Dmabuf) -> bool {
+        match self {
+            Self::Headless(_) => false,
+            Self::Winit(winit) => winit.can_import(dmabuf),
         }
     }
 }
@@ -68,8 +93,9 @@ impl State {
     }
 
     fn redraw(&mut self) {
-        match &self.backend {
+        match &mut self.backend {
             Backend::Headless(_) => self.draw_frame(),
+            Backend::Winit(winit) => winit.request_redraw(),
         }
     }
 
@@ -80,20 +106,42 @@ impl State {
         let Some(output) = self.output() else {
             return;
         };
+        self.forget_dead_cursors();
+        let frame = Frame {
+            space: &self.space,
+            output: &output,
+            cursor: Cursor {
+                status: &self.cursor,
+                drag_icon: self.drag_icon.as_ref(),
+                position: self.pointer.current_location(),
+            },
+        };
         let drawn = match &mut self.backend {
-            Backend::Headless(headless) => headless.draw(&self.space, &output),
+            Backend::Headless(headless) => headless.draw(&frame),
+            Backend::Winit(winit) => winit.draw(&frame),
         };
         if let Err(e) = drawn {
             warn!("cannot draw a frame: {e:#}");
         }
         self.send_frame_callbacks(&output);
+        self.refresh_pointer_focus();
     }
 
     /// Saves the current scene as a PNG file. Returns its size.
     pub fn screenshot(&mut self, path: &Path) -> Result<(u32, u32), ScreenshotError> {
         let output = self.output().ok_or(ScreenshotError::NoOutput)?;
+        let frame = Frame {
+            space: &self.space,
+            output: &output,
+            cursor: Cursor {
+                status: &self.cursor,
+                drag_icon: self.drag_icon.as_ref(),
+                position: self.pointer.current_location(),
+            },
+        };
         match &mut self.backend {
-            Backend::Headless(headless) => headless.screenshot(&self.space, &output, path),
+            Backend::Headless(headless) => headless.screenshot(&frame, path),
+            Backend::Winit(winit) => winit.screenshot(&frame, path),
         }
     }
 }

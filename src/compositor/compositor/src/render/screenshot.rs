@@ -12,14 +12,16 @@ use std::{
 use smithay::{
     backend::{
         allocator::Fourcc,
-        renderer::{Bind, ExportMem, Offscreen, Renderer, TextureMapping, element::RenderElement},
+        renderer::{Bind, ExportMem, ImportAll, ImportMem, Offscreen, Renderer},
     },
-    output::Output,
     reexports::rustix::fs::OFlags,
     utils::{Buffer, Physical, Rectangle, Size},
 };
 
-use super::{CLEAR_COLOR, pipeline::capture};
+use super::{
+    CLEAR_COLOR,
+    pipeline::{Frame, capture, desktop_scene},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScreenshotError {
@@ -37,24 +39,25 @@ pub enum ScreenshotError {
     Encode(#[from] png::EncodingError),
 }
 
-/// Draws the elements into a new picture and saves it. Returns its size.
-pub fn save<R, T, E>(
+/// Draws the windows, without the cursor, and saves the picture. Returns its
+/// size.
+pub fn save<R, T>(
     renderer: &mut R,
-    elements: &[E],
-    output: &Output,
+    frame: &Frame<'_>,
     path: &Path,
 ) -> Result<(u32, u32), ScreenshotError>
 where
-    R: Renderer + Offscreen<T> + ExportMem,
+    R: Renderer + ImportAll + ImportMem + Offscreen<T> + ExportMem,
     R::TextureId: Clone + 'static,
-    E: RenderElement<R>,
 {
-    let size = output
+    let size = frame
+        .output
         .current_mode()
         .map(|mode| mode.size)
         .ok_or(ScreenshotError::NoOutput)?;
-    let scale = output.current_scale().fractional_scale().into();
-    let mut texture = capture(renderer, elements, size, scale, CLEAR_COLOR)
+    let scale = frame.output.current_scale().fractional_scale().into();
+    let scene = desktop_scene(renderer, frame.space, frame.output);
+    let mut texture = capture(renderer, scene.elements(), size, scale, CLEAR_COLOR)
         .map_err(|e| ScreenshotError::Render(e.to_string()))?;
     let pixels = read_pixels(renderer, &mut texture, size)
         .map_err(|e| ScreenshotError::Render(e.to_string()))?;
@@ -70,7 +73,10 @@ where
     Ok((width, height))
 }
 
-/// Reads a texture back as RGBA bytes, top row first.
+/// Reads back a texture made by [`capture`] as RGBA bytes, top row first.
+///
+/// This holds for OpenGL too. Its first row is the bottom one by convention,
+/// but `capture` draws without a transform, so it puts the top there.
 pub fn read_pixels<R, T>(
     renderer: &mut R,
     texture: &mut T,
@@ -82,14 +88,7 @@ where
     let region = Rectangle::from_size(Size::<i32, Buffer>::from((size.w, size.h)));
     let framebuffer = renderer.bind(texture)?;
     let mapping = renderer.copy_framebuffer(&framebuffer, region, Fourcc::Abgr8888)?;
-    let flipped = mapping.flipped();
-    let bytes = renderer.map_texture(&mapping)?;
-    if flipped {
-        let row = usize::try_from(size.w).unwrap_or(0).max(1) * 4;
-        Ok(bytes.chunks_exact(row).rev().flatten().copied().collect())
-    } else {
-        Ok(bytes.to_vec())
-    }
+    Ok(renderer.map_texture(&mapping)?.to_vec())
 }
 
 /// Opens the file without ever blocking, even if the path is a pipe that

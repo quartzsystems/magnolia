@@ -3,7 +3,7 @@
 // root directory of this project.
 
 use smithay::{
-    output::{Mode, Output, PhysicalProperties, Subpixel},
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     utils::{Physical, Size, Transform},
 };
 
@@ -37,6 +37,25 @@ impl State {
     pub fn add_output(&mut self, output: Output) {
         output.create_global::<Self>(&self.display);
         self.space.map_output(&output, (0, 0));
+        self.queue_redraw();
+    }
+
+    /// Follows the size and scale of the window that the output is shown in.
+    pub fn resize_output(&mut self, size: Size<i32, Physical>, scale: f64) {
+        let Some(output) = self.output().filter(|_| size.w > 0 && size.h > 0) else {
+            return;
+        };
+        let mode = Mode {
+            size,
+            refresh: REFRESH,
+        };
+        let old_mode = output.current_mode();
+        let scale = Scale::Fractional(scale.clamp(1.0, 8.0));
+        output.change_current_state(Some(mode), None, Some(scale), None);
+        output.set_preferred(mode);
+        if let Some(old_mode) = old_mode.filter(|old| *old != mode) {
+            output.delete_mode(old_mode);
+        }
         self.queue_redraw();
     }
 

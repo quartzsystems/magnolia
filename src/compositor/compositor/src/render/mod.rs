@@ -4,6 +4,7 @@
 
 //! Turning the desktop into pixels, for any Smithay renderer.
 
+pub mod cursor;
 pub mod elements;
 pub mod pipeline;
 pub mod screenshot;

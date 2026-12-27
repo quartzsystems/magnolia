@@ -15,18 +15,23 @@ use std::{
 };
 
 use anyhow::Context;
-use config::Store;
+use config::{Config, ConfigError, Store};
 use smithay::{
-    desktop::{PopupManager, Space, Window},
-    input::{SeatState, keyboard::KeyboardHandle},
+    desktop::{PopupGrab, PopupManager, Space, Window, utils::send_frames_surface_tree},
+    input::{
+        SeatState,
+        keyboard::{KeyboardHandle, Keycode},
+        pointer::{CursorImageStatus, PointerHandle},
+    },
     output::Output,
     reexports::{
         calloop::{EventLoop, LoopHandle, LoopSignal},
-        wayland_server::{Display, DisplayHandle},
+        wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
     },
-    utils::{Clock, Monotonic},
+    utils::{Clock, IsAlive, Monotonic},
     wayland::{
         compositor::CompositorState,
+        dmabuf::DmabufState,
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
         shell::xdg::{XdgShellState, decoration::XdgDecorationState},
@@ -36,7 +41,13 @@ use smithay::{
 };
 use tracing::warn;
 
-use crate::{backend::Backend, input::keyboard};
+use crate::{
+    backend::Backend,
+    input::{
+        bindings::{Bindings, ModKey},
+        keyboard::{self, xkb_config},
+    },
+};
 
 pub struct State {
     pub display: DisplayHandle,
@@ -51,12 +62,21 @@ pub struct State {
 
     pub protocols: Protocols,
     pub keyboard: KeyboardHandle<State>,
+    pub pointer: PointerHandle<State>,
+    pub bindings: Bindings,
+    /// Keys that triggered an action and are still held.
+    pub intercepted_keys: Vec<Keycode>,
+    pub cursor: CursorImageStatus,
+    /// Shown at the pointer during drag and drop.
+    pub drag_icon: Option<WlSurface>,
 
     /// Windows on screen.
     pub space: Space<Window>,
     /// Windows that have nothing to show yet, or no longer.
     pub unmapped: Vec<Window>,
     pub popups: PopupManager,
+    /// The open menu that has all input, if any.
+    pub popup_grab: Option<PopupGrab<State>>,
 
     /// Name for `WAYLAND_DISPLAY`. Empty until the socket exists.
     pub socket_name: String,
@@ -72,9 +92,16 @@ pub struct Protocols {
     pub shm: ShmState,
     pub seat: SeatState<State>,
     pub data_device: DataDeviceState,
+    pub dmabuf: DmabufState,
     _decoration: XdgDecorationState,
     _output_manager: OutputManagerState,
     _viewporter: ViewporterState,
+}
+
+/// Finds mistakes in a config that parsing it does not reveal.
+fn check_config(config: &Config, mod_key: ModKey) -> Result<(), ConfigError> {
+    keyboard::check(config)?;
+    Bindings::new(config, mod_key).map(|_| ())
 }
 
 impl State {
@@ -85,7 +112,8 @@ impl State {
         config_file: PathBuf,
     ) -> anyhow::Result<Self> {
         let handle = display.handle();
-        let config = Store::open(config_file, keyboard::check);
+        let mod_key = backend.mod_key();
+        let config = Store::open(config_file, |config| check_config(config, mod_key));
         if let Some(error) = config.error() {
             warn!("using the default config: {error}");
         }
@@ -95,12 +123,13 @@ impl State {
         let settings = &config.current().input.keyboard;
         let keyboard = seat
             .add_keyboard(
-                keyboard::xkb_config(settings),
+                xkb_config(settings),
                 settings.repeat_delay,
                 settings.repeat_rate,
             )
             .context("cannot load a keyboard layout")?;
-        seat.add_pointer();
+        let pointer = seat.add_pointer();
+        let bindings = Bindings::new(config.current(), mod_key)?;
 
         Ok(Self {
             protocols: Protocols {
@@ -109,6 +138,7 @@ impl State {
                 shm: ShmState::new::<Self>(&handle, []),
                 seat: seat_state,
                 data_device: DataDeviceState::new::<Self>(&handle),
+                dmabuf: DmabufState::new(),
                 _decoration: XdgDecorationState::new::<Self>(&handle),
                 _output_manager: OutputManagerState::new_with_xdg_output::<Self>(&handle),
                 _viewporter: ViewporterState::new::<Self>(&handle),
@@ -122,9 +152,15 @@ impl State {
             redraw_queued: false,
             last_frame: Instant::now(),
             keyboard,
+            pointer,
+            bindings,
+            intercepted_keys: Vec::new(),
+            cursor: CursorImageStatus::default_named(),
+            drag_icon: None,
             space: Space::default(),
             unmapped: Vec::new(),
             popups: PopupManager::default(),
+            popup_grab: None,
             socket_name: String::new(),
             ipc_socket: None,
             ipc_connections: 0,
@@ -135,6 +171,7 @@ impl State {
     pub fn after_dispatch(&mut self) {
         self.space.refresh();
         self.popups.cleanup();
+        self.follow_popup_grab();
         if let Err(e) = self.display.flush_clients() {
             warn!("cannot send events to clients: {e}");
         }
@@ -147,6 +184,23 @@ impl State {
                 Some(output.clone())
             });
         }
+        let cursor = match &self.cursor {
+            CursorImageStatus::Surface(surface) => Some(surface),
+            _ => None,
+        };
+        for surface in cursor.into_iter().chain(&self.drag_icon) {
+            send_frames_surface_tree(surface, output, now, Some(Duration::ZERO), |_, _| {
+                Some(output.clone())
+            });
+        }
+    }
+
+    /// Goes back to the normal cursor if the client that supplied one is gone.
+    pub fn forget_dead_cursors(&mut self) {
+        if matches!(&self.cursor, CursorImageStatus::Surface(s) if !s.alive()) {
+            self.cursor = CursorImageStatus::default_named();
+        }
+        self.drag_icon.take_if(|icon| !icon.alive());
     }
 }
 

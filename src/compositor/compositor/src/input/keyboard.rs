@@ -3,7 +3,14 @@
 // root directory of this project.
 
 use config::{Config, ConfigError, Keyboard};
-use smithay::input::keyboard::{XkbConfig, xkb};
+use smithay::{
+    backend::input::{Event, InputBackend, InputTime, KeyState, KeyboardKeyEvent},
+    input::keyboard::{FilterResult, Keycode, XkbConfig, xkb},
+    utils::SERIAL_COUNTER,
+};
+use tracing::warn;
+
+use crate::state::State;
 
 pub fn xkb_config(keyboard: &Keyboard) -> XkbConfig<'_> {
     XkbConfig {
@@ -36,4 +43,61 @@ pub fn check(config: &Config) -> Result<(), ConfigError> {
             settings.layout, settings.variant, settings.model, settings.options
         ))
     })
+}
+
+impl State {
+    pub fn key_event<B: InputBackend>(&mut self, event: &B::KeyboardKeyEvent) {
+        self.key(event.key_code(), event.state(), event.time());
+    }
+
+    /// Runs the action bound to a key, or passes the key to the focused
+    /// client.
+    fn key(&mut self, code: Keycode, key_state: KeyState, time: InputTime) {
+        let keyboard = self.keyboard.clone();
+        let serial = SERIAL_COUNTER.next_serial();
+        let action = keyboard.input(
+            self,
+            code,
+            key_state,
+            serial,
+            time,
+            |state, modifiers, key| {
+                if key_state == KeyState::Released {
+                    // A client that did not see a key go down must not see it
+                    // come up either.
+                    let held = state.intercepted_keys.len();
+                    state.intercepted_keys.retain(|k| *k != code);
+                    return if state.intercepted_keys.len() < held {
+                        FilterResult::Intercept(None)
+                    } else {
+                        FilterResult::Forward
+                    };
+                }
+                let action = key
+                    .raw_latin_sym_or_raw_current_sym()
+                    .and_then(|sym| state.bindings.find(modifiers, sym))
+                    .cloned();
+                match action {
+                    Some(action) => {
+                        state.intercepted_keys.push(code);
+                        FilterResult::Intercept(Some(action))
+                    }
+                    None => FilterResult::Forward,
+                }
+            },
+        );
+        if let Some(action) = action.flatten()
+            && let Err(e) = self.run_action(&action)
+        {
+            warn!("{e}");
+        }
+    }
+
+    /// Lets go of every key. Once the host takes the keyboard away, it no
+    /// longer tells us about keys that are released.
+    pub fn release_all_keys(&mut self) {
+        for code in self.keyboard.pressed_keys() {
+            self.key(code, KeyState::Released, InputTime::now());
+        }
+    }
 }

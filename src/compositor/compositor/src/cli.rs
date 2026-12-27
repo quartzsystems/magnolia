@@ -10,7 +10,7 @@ use clap::{Parser, ValueEnum};
 #[command(name = env!("CARGO_BIN_NAME"), version = release::LONG_VERSION, about = about())]
 pub struct Cli {
     /// Where to show the desktop.
-    #[arg(long, value_enum, default_value_t = BackendKind::Headless)]
+    #[arg(long, value_enum, default_value_t = BackendKind::Winit)]
     pub backend: BackendKind,
 
     /// Size of the output, or the initial size of the window.
@@ -30,6 +30,8 @@ fn about() -> String {
 pub enum BackendKind {
     /// A virtual output with software rendering.
     Headless,
+    /// A window on the current desktop.
+    Winit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

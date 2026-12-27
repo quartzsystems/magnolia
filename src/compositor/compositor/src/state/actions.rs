@@ -6,8 +6,8 @@ use ::ipc::Action;
 use smithay::desktop::Window;
 use tracing::{info, warn};
 
-use super::State;
-use crate::input::keyboard;
+use super::{State, check_config};
+use crate::input::{bindings::Bindings, keyboard};
 
 impl State {
     /// Does what a key binding or an IPC request asks for.
@@ -37,7 +37,8 @@ impl State {
     }
 
     fn reload_config(&mut self) -> Result<(), String> {
-        if !self.config.reload(keyboard::check) {
+        let mod_key = self.backend.mod_key();
+        if !self.config.reload(|config| check_config(config, mod_key)) {
             let error = self
                 .config
                 .error()
@@ -47,6 +48,7 @@ impl State {
             return Err(error);
         }
         info!("config reloaded");
+        self.bindings = Bindings::new(self.config.current(), mod_key).map_err(|e| e.to_string())?;
         let settings = self.config.current().input.keyboard.clone();
         let keyboard = self.keyboard.clone();
         keyboard.change_repeat_info(settings.repeat_rate, settings.repeat_delay);

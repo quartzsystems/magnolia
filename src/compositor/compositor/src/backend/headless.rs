@@ -10,8 +10,6 @@ use smithay::{
         allocator::Fourcc,
         renderer::{Bind, Offscreen, damage::OutputDamageTracker, pixman::PixmanRenderer},
     },
-    desktop::{Space, Window},
-    output::Output,
     reexports::pixman::Image,
     utils::Transform,
 };
@@ -21,7 +19,7 @@ use crate::{
     cli::OutputSize,
     render::{
         CLEAR_COLOR,
-        pipeline::desktop_scene,
+        pipeline::{Frame, output_scene},
         screenshot::{self, ScreenshotError},
     },
     state::outputs::new_output,
@@ -55,14 +53,15 @@ pub fn init(size: Option<OutputSize>) -> anyhow::Result<Init> {
         drawn: false,
     };
     Ok(Init {
-        backend: Backend::Headless(headless),
+        backend: Backend::Headless(Box::new(headless)),
         output,
+        events: None,
     })
 }
 
 impl Headless {
-    pub fn draw(&mut self, space: &Space<Window>, output: &Output) -> anyhow::Result<()> {
-        let scene = desktop_scene(&mut self.renderer, space, output);
+    pub fn draw(&mut self, frame: &Frame<'_>) -> anyhow::Result<()> {
+        let scene = output_scene(&mut self.renderer, frame);
         let mut framebuffer = self.renderer.bind(&mut self.target)?;
         self.damage.render_output(
             &mut self.renderer,
@@ -77,16 +76,9 @@ impl Headless {
 
     pub fn screenshot(
         &mut self,
-        space: &Space<Window>,
-        output: &Output,
+        frame: &Frame<'_>,
         path: &Path,
     ) -> Result<(u32, u32), ScreenshotError> {
-        let scene = desktop_scene(&mut self.renderer, space, output);
-        screenshot::save::<_, Image<'static, 'static>, _>(
-            &mut self.renderer,
-            scene.elements(),
-            output,
-            path,
-        )
+        screenshot::save::<_, Image<'static, 'static>>(&mut self.renderer, frame, path)
     }
 }

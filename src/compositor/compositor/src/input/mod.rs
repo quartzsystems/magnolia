@@ -4,4 +4,23 @@
 
 //! Keyboard and pointer.
 
+pub mod bindings;
 pub mod keyboard;
+mod pointer;
+
+use smithay::backend::input::{InputBackend, InputEvent};
+
+use crate::state::State;
+
+impl State {
+    pub fn input_event<B: InputBackend>(&mut self, event: InputEvent<B>) {
+        match event {
+            InputEvent::Keyboard { event } => self.key_event::<B>(&event),
+            InputEvent::PointerMotionAbsolute { event } => self.pointer_moved::<B>(&event),
+            InputEvent::PointerButton { event } => self.pointer_button::<B>(&event),
+            InputEvent::PointerAxis { event } => self.pointer_axis::<B>(&event),
+            // Touch, tablets and gestures come with real input devices.
+            _ => {}
+        }
+    }
+}

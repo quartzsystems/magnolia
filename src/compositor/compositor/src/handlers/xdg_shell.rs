@@ -3,7 +3,11 @@
 // root directory of this project.
 
 use smithay::{
-    desktop::{PopupKind, find_popup_root_surface, get_popup_toplevel_coords},
+    desktop::{
+        PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy,
+        find_popup_root_surface, get_popup_toplevel_coords,
+    },
+    input::{Seat, pointer::Focus},
     reexports::wayland_server::protocol::{wl_seat::WlSeat, wl_surface::WlSurface},
     utils::Serial,
     wayland::shell::xdg::{
@@ -52,7 +56,11 @@ impl XdgShellHandler for State {
         self.queue_redraw();
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {}
+    fn grab(&mut self, surface: PopupSurface, seat: WlSeat, serial: Serial) {
+        if let Some(seat) = Seat::from_resource(&seat) {
+            self.grab_popup(surface, &seat, serial);
+        }
+    }
 }
 
 impl State {
@@ -66,6 +74,45 @@ impl State {
         {
             debug!("cannot configure a popup: {e}");
         }
+    }
+
+    /// Gives a menu all input until it is closed, which a click outside of it
+    /// does.
+    //
+    // Adapted from Smithay's anvil/src/shell/xdg.rs.
+    fn grab_popup(&mut self, popup: PopupSurface, seat: &Seat<Self>, serial: Serial) {
+        let kind = PopupKind::Xdg(popup);
+        let Ok(root) = find_popup_root_surface(&kind) else {
+            return;
+        };
+        if self.window_for_surface(&root).is_none() {
+            return;
+        }
+        let mut grab = match self.popups.grab_popup::<Self>(root, kind, seat, serial) {
+            Ok(grab) => grab,
+            Err(e) => {
+                debug!("popup cannot take the input: {e}");
+                return;
+            }
+        };
+
+        // A menu may replace the click or the menu that opened it, but not
+        // something unrelated.
+        let previous = grab.previous_serial().unwrap_or(serial);
+        let keyboard = self.keyboard.clone();
+        let pointer = self.pointer.clone();
+        let keyboard_busy =
+            keyboard.is_grabbed() && !(keyboard.has_grab(serial) || keyboard.has_grab(previous));
+        let pointer_busy =
+            pointer.is_grabbed() && !(pointer.has_grab(serial) || pointer.has_grab(previous));
+        if keyboard_busy || pointer_busy {
+            grab.ungrab(PopupUngrabStrategy::All);
+            return;
+        }
+        keyboard.set_focus(self, grab.current_grab(), serial);
+        keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+        self.popup_grab = Some(grab);
     }
 
     /// Moves or shrinks a popup so that it stays on the output.

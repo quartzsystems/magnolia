@@ -8,3 +8,5 @@ All notable changes to Magnolia are recorded here. Add entries under
 - Workspace, tooling and CI.
 - Config file with defaults, and errors that name the line and the closest key.
 - Compositor with a virtual output, a control socket, and `magnoliactl`.
+- The compositor runs in a window on another desktop, with keyboard, pointer,
+  menus, and drag and drop.

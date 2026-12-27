@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
-    desktop::Window,
+    desktop::{Window, WindowSurfaceType},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point},
     wayland::{
@@ -153,5 +153,16 @@ impl State {
             location += Point::from((CASCADE_STEP, CASCADE_STEP));
         }
         location
+    }
+
+    /// The surface at a position, and where that surface starts.
+    pub fn surface_under(
+        &self,
+        position: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (window, origin) = self.space.element_under(position)?;
+        let (surface, offset) =
+            window.surface_under(position - origin.to_f64(), WindowSurfaceType::ALL)?;
+        Some((surface, (origin + offset).to_f64()))
     }
 }

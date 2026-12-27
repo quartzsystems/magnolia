@@ -25,8 +25,15 @@ use smithay::{
     utils::{Buffer, Physical, Scale, Size, Transform},
 };
 
-use super::elements::DesktopElement;
+use super::{cursor::Cursor, elements::DesktopElement};
 use crate::shell::window::{WindowExt, WindowId};
+
+/// What there is to draw on an output.
+pub struct Frame<'a> {
+    pub space: &'a Space<Window>,
+    pub output: &'a Output,
+    pub cursor: Cursor<'a>,
+}
 
 /// Elements from front to back, grouped by window.
 #[derive(Debug)]
@@ -41,6 +48,11 @@ impl<E> Scene<E> {
             elements: Vec::new(),
             windows: Vec::new(),
         }
+    }
+
+    /// Adds elements that belong to no window behind everything added so far.
+    pub fn push(&mut self, elements: impl IntoIterator<Item = E>) {
+        self.elements.extend(elements);
     }
 
     /// Adds a window behind everything added so far.
@@ -65,6 +77,19 @@ impl<E> Scene<E> {
     }
 }
 
+/// Everything on an output, including the cursor.
+pub fn output_scene<R>(renderer: &mut R, frame: &Frame<'_>) -> Scene<DesktopElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + 'static,
+{
+    let scale = Scale::from(frame.output.current_scale().fractional_scale());
+    let mut scene = Scene::new();
+    scene.push(frame.cursor.elements(renderer, scale));
+    add_windows(&mut scene, renderer, frame.space, frame.output);
+    scene
+}
+
 /// The windows of a space as seen on one output.
 pub fn desktop_scene<R>(
     renderer: &mut R,
@@ -76,8 +101,21 @@ where
     R::TextureId: Clone + 'static,
 {
     let mut scene = Scene::new();
+    add_windows(&mut scene, renderer, space, output);
+    scene
+}
+
+fn add_windows<R>(
+    scene: &mut Scene<DesktopElement<R>>,
+    renderer: &mut R,
+    space: &Space<Window>,
+    output: &Output,
+) where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + 'static,
+{
     let Some(area) = space.output_geometry(output) else {
-        return scene;
+        return;
     };
     let scale = Scale::from(output.current_scale().fractional_scale());
     // A space lists its windows back to front.
@@ -99,7 +137,6 @@ where
         );
         scene.push_window(id, elements);
     }
-    scene
 }
 
 /// Draws elements into a new texture of the given size.

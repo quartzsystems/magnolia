@@ -6,6 +6,7 @@
 
 mod compositor;
 mod decoration;
+mod dmabuf;
 mod output;
 mod seat;
 mod selection;

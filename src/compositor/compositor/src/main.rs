@@ -32,7 +32,7 @@ use state::State;
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let filter = EnvFilter::try_from_env(identity::IDENTITY.log_env())
-        .unwrap_or_else(|_| EnvFilter::new("info"));
+        .unwrap_or_else(|_| EnvFilter::new("info,smithay=warn,winit=warn,winit_x11=off"));
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(io::stderr)
@@ -60,6 +60,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
     let backend = backend::init(cli.backend, cli.size)?;
     let mut state = State::new(&event_loop, &display, backend.backend, config_file)?;
     state.add_output(backend.output);
+    if let Some(events) = backend.events {
+        backend::winit::start(&mut state, events)?;
+    }
     state::clients::listen(&mut state, display)?;
     ipc::server::listen(&mut state)?;
     info!(socket = %state.socket_name, "ready");
