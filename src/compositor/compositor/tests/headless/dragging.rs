@@ -2,7 +2,7 @@
 // licensed under the terms of the MIT license which can be found in the
 // root directory of this project.
 
-//! The pointer on title bars, borders and buttons. Title bars are 32 pixels
+//! The pointer on title bars, borders and buttons. Title bars are 48 pixels
 //! high and borders 2 wide.
 
 use ipc::{Action, Rect, Zone};
@@ -24,7 +24,7 @@ const BLUE: Options = Options {
     ..RED
 };
 /// The window with its frame, centered on 640x480.
-const PLACE: Rect = Rect::new(218, 172, 204, 136);
+const PLACE: Rect = Rect::new(218, 164, 204, 152);
 const LEFT_HALF: Rect = Rect::new(8, 8, 308, 464);
 /// On the title bar, away from the buttons.
 const GRAB: (i32, i32) = (250, 190);
@@ -43,21 +43,24 @@ fn draws_a_frame() {
     let picture = compositor.screenshot();
     // The accent color around it, the client inside.
     let accent = [0xf2, 0x7e, 0xa9];
-    for (x, y) in [(218, 172), (421, 307), (300, 173), (219, 250)] {
+    for (x, y) in [(218, 164), (421, 315), (300, 165), (219, 250)] {
         assert_eq!(picture.pixel(x, y), accent, "at {x},{y}");
     }
-    assert_eq!(picture.pixel(220, 206), RED.color);
-    assert_eq!(picture.pixel(419, 305), RED.color);
+    assert_eq!(picture.pixel(220, 214), RED.color);
+    assert_eq!(picture.pixel(419, 313), RED.color);
     let bar = picture.pixel(222, 176);
     assert!(bar != accent && bar != RED.color);
-    // The symbols on the three buttons.
-    for x in [400, 355, 320] {
-        let mut row = (x - 10..x + 10).flat_map(|x| (185..195).map(move |y| (x, y)));
-        assert!(
-            row.any(|(x, y)| picture.pixel(x, y) != bar),
-            "button at {x}"
-        );
+    // Three circles, 24 wide with 9 between them and 16 to the right.
+    for left in [314, 347, 380] {
+        assert_eq!(picture.pixel(left - 2, 190), bar);
+        assert_ne!(picture.pixel(left + 2, 190), bar);
+        assert_ne!(picture.pixel(left + 21, 190), bar);
+        assert_eq!(picture.pixel(left + 25, 190), bar);
     }
+    // Close turns pink.
+    assert_ne!(picture.pixel(384, 190), accent);
+    compositor.point_at(392, 190);
+    assert_eq!(compositor.screenshot().pixel(384, 190), accent);
 }
 
 #[test]
@@ -86,7 +89,7 @@ fn the_title_bar_stays_reachable() {
     // To the bottom, but not onto the edge, where it would snap.
     compositor.drag_and_drop(GRAB, (250, 460));
     let rect = compositor.window("red").rect;
-    assert!(rect.y + 34 <= 480, "{rect:?}");
+    assert!(rect.y + 50 <= 480, "{rect:?}");
     compositor.drag_and_drop((250, rect.y + 10), (20, 60));
     let rect = compositor.window("red").rect;
     assert!(rect.right() >= 180 && rect.y >= 0, "{rect:?}");
@@ -120,7 +123,7 @@ fn dragging_to_an_edge_snaps_and_away_restores() {
     });
     assert_eq!(compositor.window("red").zone, None);
     // The pointer is still on the title bar.
-    assert!(rect.contains(300, 200) && 200 - rect.y < 34, "{rect:?}");
+    assert!(rect.contains(300, 200) && 200 - rect.y < 50, "{rect:?}");
     assert_eq!(compositor.screenshot().pixel(20, 400), empty);
 }
 
@@ -137,12 +140,12 @@ fn corners_give_quarters_and_the_top_maximizes() {
 fn resizes_from_edges_and_corners() {
     let (compositor, _client) = start_red();
     compositor.drag_and_drop((423, 240), (473, 240));
-    compositor.wait_for_rect("red", Rect::new(218, 172, 254, 136));
-    compositor.drag_and_drop((217, 171), (197, 141));
-    compositor.wait_for_rect("red", Rect::new(198, 142, 274, 166));
+    compositor.wait_for_rect("red", Rect::new(218, 164, 254, 152));
+    compositor.drag_and_drop((217, 163), (197, 133));
+    compositor.wait_for_rect("red", Rect::new(198, 134, 274, 182));
     // It does not get smaller than a useful size, nor does it move then.
     compositor.drag_and_drop((197, 240), (630, 240));
-    compositor.wait_for_rect("red", Rect::new(348, 142, 124, 166));
+    compositor.wait_for_rect("red", Rect::new(348, 134, 124, 182));
 }
 
 #[test]
@@ -177,10 +180,10 @@ fn neighbours_resize_together() {
 #[test]
 fn title_bar_buttons_work() {
     let (compositor, mut client) = start_red();
-    let (close, maximize, minimize) = (400, 360, 320);
+    let (close, maximize, minimize) = (392, 326, 359);
     compositor.click(maximize, 190);
     compositor.wait_for_rect("red", Rect::new(0, 0, 640, 480));
-    compositor.click(580, 16);
+    compositor.click(546, 24);
     compositor.wait_for_rect("red", PLACE);
     compositor.click(minimize, 190);
     assert!(compositor.window("red").minimized);

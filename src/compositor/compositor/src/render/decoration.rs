@@ -3,6 +3,7 @@
 // root directory of this project.
 
 use config::Color;
+use cosmic_text::Weight;
 use layout::{Insets, Rect};
 use smithay::{
     backend::renderer::{
@@ -28,14 +29,17 @@ use crate::shell::{
     stack::{Managed, Shown},
 };
 
-/// Compared to the height of the title bar.
-const FONT_SHARE: f64 = 0.42;
+const FONT_SIZE: f64 = 15.0;
 const ACTIVE_BAR: Rgb = [58, 50, 66];
 const INACTIVE_BAR: Rgb = [40, 37, 45];
 const ACTIVE_TEXT: Rgb = [244, 240, 248];
 const INACTIVE_TEXT: Rgb = [160, 154, 168];
-const HOVER: Rgb = [255, 255, 255];
-const HOVER_ALPHA: u8 = 38;
+/// The circles behind the symbols, until they are glass.
+const BUTTON: Rgb = [88, 78, 98];
+const BUTTON_HOVERED: Rgb = [122, 110, 134];
+const BUTTON_INACTIVE: Rgb = [54, 50, 60];
+/// Readable on the accent color.
+const ON_ACCENT: Rgb = [0x2a, 0x10, 0x20];
 
 /// The pictures of a window's frame.
 #[derive(Default)]
@@ -53,6 +57,7 @@ struct TitleBar {
     title: String,
     active: bool,
     hovered: Option<Button>,
+    accent: Color,
 }
 
 /// Rectangles of one color that keep their identity between frames.
@@ -143,6 +148,7 @@ impl Decoration {
                 title: title.to_owned(),
                 active: look.active,
                 hovered: look.hovered,
+                accent: look.accent,
             };
             if self
                 .title
@@ -245,28 +251,39 @@ impl TitleBar {
                 crate::shell::decoration::Side::Left => left = left.max(columns.end),
                 crate::shell::decoration::Side::Right => right = right.min(columns.start),
             }
-            if self.hovered == Some(button) {
-                canvas.fill(columns, HOVER, HOVER_ALPHA);
-            }
-            self.draw_symbol(&mut canvas, button, rect, ink);
+            self.draw_button(&mut canvas, button, rect);
         }
         let margin = pixels(10);
         #[expect(clippy::cast_possible_truncation, reason = "a small font size")]
-        let font_size = (f64::from(self.size.h) * FONT_SHARE * self.scale) as f32;
+        let font_size = (FONT_SIZE * self.scale) as f32;
         text.draw_centered(
             &mut canvas,
             &self.title,
-            font_size,
+            (font_size, Weight::EXTRA_BOLD),
             left + margin..right.saturating_sub(margin),
             ink,
         );
         canvas.into_buffer()
     }
 
-    /// Plain lines, until there is a design.
-    fn draw_symbol(&self, canvas: &mut Canvas, button: Button, rect: Rect, ink: Rgb) {
+    /// A flat circle with a line symbol. Windows without the focus only show
+    /// the circles.
+    fn draw_button(&self, canvas: &mut Canvas, button: Button, rect: Rect) {
         let center = |start: i32, size: i32| f64::from(2 * start + size) / 2.0 * self.scale;
         let (x, y) = (center(rect.x, rect.width), center(rect.y, rect.height));
+        let hovered = self.hovered == Some(button);
+        let (circle, ink) = match button {
+            Button::Close if hovered => (rgb(self.accent), ON_ACCENT),
+            _ if hovered => (BUTTON_HOVERED, ACTIVE_TEXT),
+            _ if self.active => (BUTTON, ACTIVE_TEXT),
+            _ => (BUTTON_INACTIVE, ACTIVE_TEXT),
+        };
+        // A line without a length is a dot.
+        let diameter = f64::from(BUTTONS.diameter.min(rect.height)) * self.scale;
+        canvas.line((x, y), (x, y), diameter, circle);
+        if !self.active {
+            return;
+        }
         let half = f64::from(BUTTONS.symbol) / 2.0 * self.scale;
         let (left, right, top, bottom) = (x - half, x + half, y - half, y + half);
         let lines: &[[(f64, f64); 2]] = match button {

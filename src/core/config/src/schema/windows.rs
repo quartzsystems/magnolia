@@ -31,7 +31,7 @@ impl Default for Windows {
         Self {
             snap_gap: 8,
             border_width: 2,
-            title_bar_height: 32,
+            title_bar_height: 48,
             accent_color: Color {
                 r: 0xf2,
                 g: 0x7e,

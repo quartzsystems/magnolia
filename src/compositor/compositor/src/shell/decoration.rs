@@ -19,30 +19,40 @@ pub enum Side {
     Right,
 }
 
-/// Everything about the buttons in a title bar.
+/// Everything about the buttons in a title bar. The numbers are from
+/// `docs/UI.md`.
 #[derive(Debug, Clone, Copy)]
 pub struct ButtonStyle {
     pub side: Side,
     /// From the corner inwards.
     pub order: [Button; 3],
-    /// They are as high as the title bar.
-    pub width: i32,
+    /// Width of the circle.
+    pub diameter: i32,
+    /// Between two circles.
+    pub gap: i32,
+    /// Between the corner's circle and the end of the title bar.
+    pub margin: i32,
+    /// Width and height of the area that can be clicked, around the circle.
+    pub target: i32,
     /// Size of the symbol in the middle.
     pub symbol: i32,
 }
 
 pub const BUTTONS: ButtonStyle = ButtonStyle {
     side: Side::Right,
-    order: [Button::Close, Button::Maximize, Button::Minimize],
-    width: 40,
-    symbol: 10,
+    order: [Button::Close, Button::Minimize, Button::Maximize],
+    diameter: 24,
+    gap: 9,
+    margin: 16,
+    target: 30,
+    symbol: 9,
 };
 
 /// How much of a title bar always stays on the output: the buttons, and
 /// enough next to them to drag the window by.
 pub fn reachable_part(style: &Windows) -> Size {
     Size {
-        width: BUTTONS.width * 3 + 60,
+        width: BUTTONS.margin + 3 * (BUTTONS.diameter + BUTTONS.gap) + 60,
         height: style.title_bar_height + style.border_width,
     }
 }
@@ -78,21 +88,30 @@ pub fn title_bar(frame: Rect, insets: Insets) -> Rect {
     )
 }
 
-/// The buttons in a title bar, as many as there is room for.
+/// The buttons in a title bar with the areas that can be clicked, as many as
+/// there is room for. The circles are in the middle of the areas.
 pub fn buttons(title: Rect) -> impl Iterator<Item = (Button, Rect)> {
     let ButtonStyle {
-        side, order, width, ..
+        side,
+        order,
+        diameter,
+        gap,
+        margin,
+        target,
+        ..
     } = BUTTONS;
-    let mut from_corner = 0;
+    let size = target.min(title.height);
+    let y = title.y + (title.height - size) / 2;
+    let mut from_corner = margin - (target - diameter) / 2;
     order
         .into_iter()
         .map(move |button| {
-            from_corner += width;
             let x = match side {
-                Side::Left => title.x + from_corner - width,
-                Side::Right => title.right() - from_corner,
+                Side::Left => title.x + from_corner,
+                Side::Right => title.right() - from_corner - target,
             };
-            (button, Rect::new(x, title.y, width, title.height))
+            from_corner += diameter + gap;
+            (button, Rect::new(x, y, target, size))
         })
         .take_while(move |(_, rect)| rect.x >= title.x && rect.right() <= title.right())
 }
@@ -103,26 +122,30 @@ mod tests {
 
     #[test]
     fn buttons_are_inside_the_title_bar() {
-        let title = Rect::new(10, 20, 300, 32);
+        let title = Rect::new(10, 20, 300, 48);
         let all: Vec<_> = buttons(title).collect();
-        assert_eq!(all[0], (Button::Close, Rect::new(270, 20, 40, 32)));
-        assert_eq!(all[2], (Button::Minimize, Rect::new(190, 20, 40, 32)));
+        // The circle is 3 pixels further in, so 16 from the edge at 310.
+        assert_eq!(all[0], (Button::Close, Rect::new(267, 29, 30, 30)));
+        assert_eq!(all[1], (Button::Minimize, Rect::new(234, 29, 30, 30)));
+        assert_eq!(all[2], (Button::Maximize, Rect::new(201, 29, 30, 30)));
         // A narrow window loses the inner ones first.
-        assert_eq!(buttons(Rect::new(0, 0, 90, 32)).count(), 2);
-        assert_eq!(buttons(Rect::new(0, 0, 20, 32)).count(), 0);
+        assert_eq!(buttons(Rect::new(0, 0, 90, 48)).count(), 2);
+        assert_eq!(buttons(Rect::new(0, 0, 40, 48)).count(), 0);
+        // A low title bar does not let them stick out.
+        assert!(buttons(Rect::new(0, 0, 300, 16)).all(|(_, r)| r.y == 0 && r.height == 16));
     }
 
     #[test]
     fn frames_depend_on_the_mode() {
         let style = Windows::default();
         let floating = insets(&style, true, Mode::Floating);
-        assert_eq!((floating.left, floating.top), (2, 34));
+        assert_eq!((floating.left, floating.top), (2, 50));
         assert_eq!(insets(&style, true, Mode::Fullscreen), Insets::default());
         assert_eq!(insets(&style, false, Mode::Floating), Insets::default());
         let maximized = insets(&style, true, Mode::Snapped(Zone::Maximize));
         assert_eq!(
             title_bar(Rect::new(0, 0, 100, 100), maximized),
-            Rect::new(0, 0, 100, 32)
+            Rect::new(0, 0, 100, 48)
         );
     }
 }

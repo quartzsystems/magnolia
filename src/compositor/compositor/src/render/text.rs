@@ -6,13 +6,24 @@ use std::ops::Range;
 
 use cosmic_text::{
     Align, Attrs, Buffer, Color, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics,
-    Shaping, SwashCache, Wrap,
+    Shaping, SwashCache, Weight, Wrap,
 };
 
 use super::canvas::{Canvas, Rgb};
 
 /// No single line on screen has room for more characters.
 const MAX_CHARS: usize = 512;
+
+/// The first of these that is installed is used. Without any of them, letters
+/// come from whatever font has them.
+const FONTS: [&str; 6] = [
+    "Manrope",
+    "Noto Sans",
+    "Ubuntu Sans",
+    "DejaVu Sans",
+    "Liberation Sans",
+    "Cantarell",
+];
 
 /// Draws text with the system's fonts. Without any fonts it draws nothing.
 pub struct TextPainter {
@@ -23,8 +34,16 @@ pub struct TextPainter {
 impl TextPainter {
     /// Finds the installed fonts, which takes a moment.
     pub fn new() -> Self {
+        let mut fonts = FontSystem::new();
+        let installed = FONTS.iter().find(|name| {
+            let mut faces = fonts.db().faces();
+            faces.any(|face| face.families.iter().any(|(family, _)| family == *name))
+        });
+        if let Some(name) = installed {
+            fonts.db_mut().set_sans_serif_family(*name);
+        }
         Self {
-            fonts: FontSystem::new(),
+            fonts,
             glyphs: SwashCache::new(),
         }
     }
@@ -35,7 +54,7 @@ impl TextPainter {
         &mut self,
         canvas: &mut Canvas,
         text: &str,
-        font_size: f32,
+        (font_size, weight): (f32, Weight),
         columns: Range<usize>,
         color: Rgb,
     ) {
@@ -56,7 +75,7 @@ impl TextPainter {
         buffer.set_size(Some(width), Some(height));
         buffer.set_text(
             &line,
-            &Attrs::new().family(Family::SansSerif),
+            &Attrs::new().family(Family::SansSerif).weight(weight),
             Shaping::Advanced,
             Some(Align::Center),
         );

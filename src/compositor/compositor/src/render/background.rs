@@ -3,6 +3,7 @@
 // root directory of this project.
 
 use config::Modifiers;
+use cosmic_text::Weight;
 use ipc::Action;
 use smithay::{
     backend::renderer::{
@@ -44,7 +45,13 @@ impl Hint {
         let font_size = (f64::from(FONT_SIZE) * scale) as f32;
         let mut canvas = Canvas::new(pixels(SIZE.0), pixels(SIZE.1));
         let width = canvas.width();
-        text.draw_centered(&mut canvas, TEXT, font_size, 0..width, [235, 228, 245]);
+        text.draw_centered(
+            &mut canvas,
+            TEXT,
+            (font_size, Weight::NORMAL),
+            0..width,
+            [235, 228, 245],
+        );
         Self {
             picture: canvas.into_buffer(),
             scale,
