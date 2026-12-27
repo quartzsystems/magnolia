@@ -1,0 +1,66 @@
+---
+source: src/core/config/tests/config.rs
+expression: report
+---
+[windows]
+snap_gap = 4
+boder_width = 2
+=> line 3: unknown key `boder_width`, did you mean `border_width`?
+    boder_width = 2
+
+
+[window]
+snap_gap = 4
+=> line 2: unknown key `window`, did you mean `windows`?
+    [window]
+
+[input.keyboard]
+repeat_rat = 4
+=> line 2: unknown key `repeat_rat`, did you mean `repeat_rate`?
+    repeat_rat = 4
+
+[windows]
+border_width = 900
+=> line 2: 900 is not between 0 and 32
+    border_width = 900
+
+[windows]
+border_width = "wide"
+=> line 2: invalid type: string "wide", expected i64
+    border_width = "wide"
+
+[windows]
+accent_color = "pink"
+=> line 2: `pink` is not a color like `#f27ea9`
+    accent_color = "pink"
+
+[windows]
+effects = "onn"
+=> line 2: unknown value `onn`, did you mean `on`?
+    effects = "onn"
+
+[input.pointer]
+acceleration = 3
+=> line 2: 3 is not between -1.0 and 1.0
+    acceleration = 3
+
+[bindings]
+"Mod+Q" = "close-windw"
+=> line 2: unknown value `close-windw`, did you mean `close-window`?
+    "Mod+Q" = "close-windw"
+
+[bindings]
+
+"Hyper+Q" = "close-window"
+=> line 3: `Hyper` is not a modifier, expected one of `Mod`, `Ctrl`, `Alt`, `Shift`, `Super`
+    "Hyper+Q" = "close-window"
+
+[bindings]
+"Mod+" = "close-window"
+=> line 2: `Mod+` has no key
+    "Mod+" = "close-window"
+
+[windows
+snap_gap = 4
+=> line 1: unclosed table, expected `]`
+    [windows

@@ -6,3 +6,4 @@ All notable changes to Magnolia are recorded here. Add entries under
 ## Unreleased
 
 - Workspace, tooling and CI.
+- Config file with defaults, and errors that name the line and the closest key.
